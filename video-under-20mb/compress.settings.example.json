@@ -1,0 +1,14 @@
+{
+  "TargetMB": 20,
+  "Manual": {
+    "InputDir": "originals",
+    "OutputDir": ".",
+    "OriginalAction": "Keep"
+  },
+  "Recent": {
+    "InputDir": "C:\\Medal\\Edits",
+    "OutputDir": ".",
+    "WithinHours": 1,
+    "OriginalAction": "Keep"
+  }
+}

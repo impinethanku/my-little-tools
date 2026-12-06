@@ -1,36 +1,42 @@
-# 레터진 letterzine
+# Letterzine
 
-메일로 받는 웹진(뉴스레터)을 웹진마다 책 한 권으로, 회차별로 모아 읽는 안드로이드 앱입니다. Gmail 계정을 연결하면 구독 중인 웹진을 찾아 책장에 꽂아 줍니다.
+[한국어](README.ko.md)
 
-- 책장: 웹진마다 글자 표지 한 권. 표지 보기와 목록 보기, 전체·안 읽음·저장함 탭
-- 호 목록: 제목의 `#12`, `12호`, `Vol.12`, `EP12`, `12화` 같은 번호로 회차를 나누고, 번호가 없으면 받은 날짜를 호 이름으로 씀. 광고 메일은 빼지 않고 '광고' 표시
-- 본문: 메일 원본 그대로. 읽던 위치를 기억해 책장 맨 위 '이어 읽기'로 돌아감
-- 문장을 길게 눌러 고르면 '저장'으로 저장함에 모음
-- 구독 취소, 친구에게 보내기(구독 링크 공유)
-- 설정의 '예시 책장으로 보기'를 켜면 예시 웹진으로 둘러볼 수 있음
+An Android app that shelves the newsletters in your Gmail as one book per newsletter. You read issue by issue, can jump back to where you stopped, and can save sentences you like. Connect your Gmail account and it finds the newsletters you subscribe to and puts them on the shelf.
 
-## 설치
+<img src="images/reader.jpg" alt="Letterzine reading screen with a sample newsletter" width="300">
 
-안드로이드 10 이상. APK는 [Releases](https://github.com/impinethanku/my-little-tools/releases)에서 받습니다. Play 스토어 밖에서 받은 앱이라 설치 전에 두 가지를 허용해야 합니다.
+The app's interface is in Korean only.
 
-1. **출처를 알 수 없는 앱 설치 허용**: APK를 연 앱(크롬이나 내 파일)에서 설치를 누르면 설정 화면으로 안내됩니다. **이 출처 허용**을 켜고 돌아와 설치합니다.
-2. **갤럭시 '자동 차단' 끄기**: 갤럭시는 '자동 차단'이 켜져 있으면 Play 스토어 밖 앱 설치를 막습니다. **설정 → 보안 및 개인정보 보호 → 자동 차단**을 잠시 끄고 설치합니다. 설치한 뒤 다시 켜도 앱은 그대로 쓸 수 있습니다.
+- **Shelf**: one text-cover book per newsletter, in cover or list view, with All, Unread and Saved tabs.
+- **Issues**: split by the number in the subject (`#12`, `12호`, `Vol.12`, `EP12`, `12화`). Without a number, the date received becomes the issue name. Mails whose subject starts with `(광고)` or `[광고]` ("advertisement") are not hidden, just labeled.
+- **Reading**: the mail is shown as sent (only scripts inside the mail are stripped, for safety). The app remembers where you stopped and puts a "continue reading" entry at the top of the shelf.
+- **Saving**: long-press a sentence to select it and save it to the Saved tab.
+- Unsubscribe from a newsletter, or share a subscription link with a friend.
+- Turn on the sample-shelf option in settings to look around with sample newsletters.
 
-Play 프로텍트가 경고하면 **세부정보 더보기 → 무시하고 설치**를 누릅니다.
+## Install
 
-## Gmail 연결
+Android 10 or later. Download the APK from [Releases](https://github.com/impinethanku/my-little-tools/releases). Because it comes from outside the Play Store, two things need to be allowed before installing:
 
-레터진은 IMAP으로 메일을 읽습니다. Gmail 비밀번호가 아니라 **앱 비밀번호**(16자리)가 필요합니다.
+1. **Install unknown apps**: when you tap install in the app that opened the APK (Chrome or My Files), it sends you to settings. Turn on **Allow from this source**, go back and install.
+2. **Galaxy Auto Blocker**: with Auto Blocker on, Galaxy phones refuse apps from outside the Play Store. Turn it off under **Settings → Security and privacy → Auto Blocker** while installing. You can turn it back on afterwards; the app keeps working.
 
-1. Google 계정에 2단계 인증을 켭니다.
-2. https://myaccount.google.com/apppasswords 에서 앱 이름(예: 레터진)을 넣고 만듭니다.
-3. 앱의 설정 → Gmail 계정에서 메일 주소와 앱 비밀번호를 넣습니다.
-4. 설정 → 책장에 꽂을 웹진에서 웹진을 고릅니다. 최근 6개월 동안 구독 취소 링크가 달린 메일을 보낸 곳이 목록에 뜹니다.
+If Play Protect warns you, tap **More details → Install anyway**.
 
-앱 비밀번호는 폰 안에 암호화해 저장하고, 메일 목록·저장한 문장·읽은 위치도 폰 안에만 둡니다. 따로 쓰는 서버는 없습니다. 앱 비밀번호는 같은 Google 계정 화면에서 언제든 지울 수 있습니다.
+## Connect Gmail
 
----
+Letterzine reads mail over IMAP. It needs a 16-character **app password**, not your Gmail password.
 
-## English
+1. Turn on 2-Step Verification for your Google account.
+2. Go to https://myaccount.google.com/apppasswords, enter an app name (for example "shelf") and create the password.
+3. In the app, open Settings → Gmail account and enter your address and the app password.
+4. Under Settings → newsletters for the shelf, pick the ones you want. The list shows senders of mail that carried an unsubscribe link (the `List-Unsubscribe` header) in All Mail over the last 6 months. Only the ones you pick go on the shelf.
 
-An Android app (10+) that shelves the newsletters in your Gmail as one book per newsletter, sorted by issue. Get the APK from Releases. Because it comes from outside the Play Store, allow "Install unknown apps" for your browser or file app, and on Samsung Galaxy phones turn off **Auto Blocker** (Settings → Security and privacy) while installing. Connecting Gmail needs an **app password** (Google account with 2-Step Verification, then myaccount.google.com/apppasswords). Everything stays on the phone; there is no server. Turn on "예시 책장으로 보기" in settings to browse sample newsletters. The interface is in Korean.
+## Privacy
+
+- The app password is encrypted with a key in the phone's Keystore. The mail list, cached bodies, saved sentences and reading positions also stay on the phone. There is no server of mine; mail is fetched read-only from Gmail (imap.gmail.com). The app does not change Gmail's read flags; read state is kept inside the app only.
+- Images inside a newsletter are loaded from the sender's server, so the sender may learn that you opened it.
+- Tapping "unsubscribe" sends a request to that newsletter's unsubscribe address. Where one-click unsubscribe is supported the app sends it directly; otherwise it hands you to your browser or mail app.
+- You can delete the app password at any time on the same Google account page, and deleting the account in the app's settings also removes the password stored on the phone.
+- The app does not disable Android's automatic backup. If you have it on, the mail list and saved sentences may be included in your Google backup (I haven't checked on a real device whether they are).

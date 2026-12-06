@@ -1,4 +1,4 @@
-﻿param([string]$SpecPath, [string]$OutPath)
+﻿param([string]$SpecPath, [string]$OutPath, [switch]$Check)
 # ask_popup.py가 부르는 창(WebView2판). 창 전체가 spec.page(HTML 한 장)이고, 이 스크립트는 테두리 없는 창과 답 전달만 맡는다.
 # WebView2를 못 띄우면 exit 3 → ask_popup.py가 예전 창(ask_popup_ui.ps1)으로 다시 띄운다.
 
@@ -7,10 +7,24 @@ function Log($m) { try { Add-Content -Path $LOG -Encoding UTF8 -Value ("{0:HH:mm
 
 $WVDIR = Join-Path $PSScriptRoot "wv2"
 try {
+  foreach ($name in 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll') {
+    if (-not (Test-Path -LiteralPath (Join-Path $WVDIR $name) -PathType Leaf)) { throw "Missing wv2/$name" }
+  }
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  Add-Type -Path (Join-Path $WVDIR "Microsoft.Web.WebView2.Core.dll")
-  Add-Type -Path (Join-Path $WVDIR "Microsoft.Web.WebView2.WinForms.dll")
-} catch { Log "load error: $_"; exit 3 }
+  Add-Type -Path (Join-Path $WVDIR "Microsoft.Web.WebView2.Core.dll") -ErrorAction Stop
+  Add-Type -Path (Join-Path $WVDIR "Microsoft.Web.WebView2.WinForms.dll") -ErrorAction Stop
+  if ($Check) {
+    [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath($WVDIR)
+    $version = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::GetAvailableBrowserVersionString()
+    if (-not $version) { throw "WebView2 runtime unavailable" }
+    Write-Output "WebView2 available ($version)."
+    exit 0
+  }
+} catch {
+  if ($Check) { Write-Output "WebView2 unavailable ($($_.Exception.Message)). Ask Popup will use Windows Forms." }
+  else { Log "load error: $_" }
+  exit 3
+}
 
 [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
 [System.Windows.Forms.Application]::add_ThreadException({ param($o, $ev) Log "unhandled: $($ev.Exception.Message)" })
@@ -135,6 +149,7 @@ try { [void][W32]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { [v
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $spec = [IO.File]::ReadAllText($SpecPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$L = $spec.labels
 $test = $spec._test
 $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $S = $g.DpiX / 96.0; $g.Dispose()
 function px([double]$n) { [int]($n * $S) }
@@ -164,6 +179,25 @@ $script:pageOk = $false   # 페이지가 실제로 그려졌는지(size 메시�
 $script:why = ""
 $script:placed = $false
 $ATTDIR = if ($spec.attach_dir) { [string]$spec.attach_dir } else { Join-Path $env:TEMP "claude_ask_attachments" }
+
+function Open-Target([string]$t) {
+  try {
+    $t = $t.Trim()
+    if ($t -match '^https?://') { Start-Process -FilePath $t; Log "open url"; return }
+    if ($t -match '^file:///?(.+)$') { $t = [Uri]::UnescapeDataString($Matches[1]) }
+    if ($t -notmatch '^[A-Za-z]:[\\/]') { return }
+    $p = $t.Replace('/', '\')
+    if (-not (Test-Path -LiteralPath $p)) { $p = $p -replace ':\d+(:\d+)?$', '' }   # 경로:줄번호
+    if (Test-Path -LiteralPath $p -PathType Container) { Start-Process explorer.exe -ArgumentList "`"$p`""; Log "open dir"; return }
+    if (Test-Path -LiteralPath $p -PathType Leaf) {
+      $ext = [IO.Path]::GetExtension($p).ToLower()
+      if ($ext -in '.png','.jpg','.jpeg','.gif','.webp','.bmp','.pdf','.html','.htm','.txt','.md','.log','.csv','.json') { Start-Process -FilePath $p; Log "open file $ext" }
+      else { Start-Process explorer.exe -ArgumentList "/select,`"$p`""; Log "select file $ext" }
+      return
+    }
+    Log "open: not found"
+  } catch { Log ("open failed: {0}" -f $_.Exception.Message) }
+}
 
 function Place([int]$h) {
   $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -324,6 +358,7 @@ $wv.add_CoreWebView2InitializationCompleted({
           "size" { if (-not $script:pageOk) { $script:pageOk = $true; Log "page ok (size)" }; Place ([int][Math]::Ceiling([double]$msg.h * $S)) }
           "drag" { Focus-Page "drag"; [W32]::Drag($form.Handle) }
           "focus" { Focus-Page "click" }
+          "open" { Open-Target ([string]$msg.target) }
           "close" { $script:why = "close"; $form.Close() }
           "skip" {
             $script:why = "skip-button"
@@ -335,7 +370,7 @@ $wv.add_CoreWebView2InitializationCompleted({
           "send" {
             $paths = @(Save-Images $msg.images)
             $att = ""
-            if ($paths.Count -gt 0) { $att = "[첨부 사진] " + ($paths -join ", ") }
+            if ($paths.Count -gt 0) { $att = ([string]$L.attachment + " ") + ($paths -join ", ") }
             if ($msg.answers) {
               $ans = [ordered]@{}
               foreach ($pr in $msg.answers.PSObject.Properties) { $ans[$pr.Name] = [string]$pr.Value }
@@ -398,7 +433,21 @@ $watch.Start()
 
 $away = New-Object System.Windows.Forms.Timer
 $away.Interval = 2000
-$away.Add_Tick({ try { if ($spec.away_sec -and [W32]::IdleSec() -gt [double]$spec.away_sec) { $script:why = "away"; $form.Close() } } catch { Log "away error: $_" } })
+$away.Add_Tick({
+  if ($spec.owner_event) {
+    try {
+      $owner = [Threading.EventWaitHandle]::OpenExisting([string]$spec.owner_event)
+      $owner.Dispose()
+    } catch [Threading.WaitHandleCannotBeOpenedException] {
+      $script:why = "hook-exited"; $form.Close(); return
+    }
+  }
+  try {
+    if ($spec.away_sec -and [W32]::IdleSec() -gt [double]$spec.away_sec) {
+      $script:why = "away"; $form.Close()
+    }
+  } catch { Log "away error: $_" }
+})
 $away.Start()
 $end = New-Object System.Windows.Forms.Timer
 $end.Interval = [int]$spec.wait_sec * 1000

@@ -92,6 +92,7 @@ function Log($m) { try { Add-Content -Path $LOG -Encoding UTF8 -Value ("{0:HH:mm
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $spec = [IO.File]::ReadAllText($SpecPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$L = $spec.labels
 
 $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
 $S = $g.DpiX / 96.0
@@ -279,6 +280,7 @@ function New-AttPath([string]$ext) {
 }
 function Add-Files($files) {
   $n = 0
+  if ($spec.editing) { return }
   foreach ($f in $files) {
     $ext = [IO.Path]::GetExtension($f).ToLower()
     if (-not ($IMGEXT -contains $ext) -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
@@ -287,6 +289,7 @@ function Add-Files($files) {
   $n
 }
 function Add-FromClipboard {
+  if ($spec.editing) { return $false }
   # Ctrl+V: 클립보드 그림이나 복사한 그림 파일을 붙인다. 붙였으면 $true
   try {
     if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
@@ -304,12 +307,12 @@ function Add-FromClipboard {
 }
 function Att-Text {
   if ($script:atts.Count -eq 0) { return "" }
-  "[첨부 사진] " + (@($script:atts) -join ", ")
+  ([string]$L.attachment + " ") + (@($script:atts) -join ", ")
 }
 $form.add_FilesDropped({ param($f, $ev) try { Log ("drop {0}" -f $ev.Files.Count); [void](Add-Files $ev.Files) } catch { Log "drop error: $_" } })
 
 if ($spec.who) {
-  $whoL = New-Label "$($spec.who) · 질문" (New-Object System.Drawing.Font($FN, 13, [System.Drawing.FontStyle]::Bold)) $ACC 0 0
+  $whoL = New-Label $spec.title (New-Object System.Drawing.Font($FN, 13, [System.Drawing.FontStyle]::Bold)) $ACC 0 0
   $whoL.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, (px 10))
   $main.Controls.Add($whoL)
 }
@@ -342,7 +345,7 @@ if ($spec.mode -eq "questions") {
       $opts += $c
       if ($o.description) { $grp.Controls.Add((New-Label $(if ($o._plain) { $o._plain } else { $o.description }) $fSmall $SUB (px 20))) }
     }
-    $grp.Controls.Add((New-Label "직접 입력 / 메모" $fSmall $SUB 0 (px 8)))
+    $grp.Controls.Add((New-Label $L.note $fSmall $SUB 0 (px 8)))
     $box = New-Box $false 1
     $grp.Controls.Add($box)
     if (-not $firstInput) { $firstInput = $box }
@@ -357,12 +360,12 @@ if ($spec.mode -eq "questions") {
       $typed = $box.Text.Trim()
       if ($q.multiSelect) {
         $a = @($opts | Where-Object { $_.Checked } | ForEach-Object { $_.Text }) -join ", "
-        if ($typed) { $a = if ($a) { "$a (메모: $typed)" } else { $typed } }
+        if ($typed) { $a = if ($a) { "$a ($($L.memo): $typed)" } else { $typed } }
       } else {
         $sel = $opts | Where-Object { $_.Checked } | Select-Object -First 1
-        $a = if ($sel -and $typed) { "$($sel.Text) (메모: $typed)" } elseif ($sel) { $sel.Text } else { $typed }
+        $a = if ($sel -and $typed) { "$($sel.Text) ($($L.memo): $typed)" } elseif ($sel) { $sel.Text } else { $typed }
       }
-      if (-not $a -and $script:atts.Count -gt 0) { $a = "사진 참고" }
+      if (-not $a -and $script:atts.Count -gt 0) { $a = $L.image }
       if (-not $a) { return $null }
       $ans[$q.question] = $a
     }
@@ -384,8 +387,9 @@ if ($spec.mode -eq "questions") {
     $form.Add_Shown({ try { $show.SelectionStart = $show.Text.Length; $show.ScrollToCaret() } catch { Log "shown error: $_" } })
   }
   $main.Controls.Add($show)
-  $main.Controls.Add((New-Label "답" $fSmall $SUB 0 (px 10)))
-  $box = New-Box $true 5
+  $main.Controls.Add((New-Label $(if ($spec.editing) { $L.settings } else { $L.answer }) $fSmall $SUB 0 (px 10)))
+  $box = New-Box $true $(if ($spec.editing) { 12 } else { 5 })
+  if ($spec.editing) { $box.Text = $spec.initial -replace "`r?`n", "`r`n" }
   $main.Controls.Add($box)
   $firstInput = $box
   $collect = {
@@ -413,8 +417,8 @@ function New-Btn($text, $back, $fore) {
   $b.Padding = New-Object System.Windows.Forms.Padding((px 10), (px 3), (px 10), (px 3))
   $b
 }
-$send = New-Btn "보내기 (Ctrl+Enter)" $ACC ([System.Drawing.Color]::FromArgb(17, 17, 17))
-$skip = New-Btn "앱에서 답할게요" ([System.Drawing.Color]::FromArgb(51, 51, 51)) $FG
+$send = New-Btn "$(if ($spec.editing) { $L.save } else { $L.send }) (Ctrl+Enter)" $ACC ([System.Drawing.Color]::FromArgb(17, 17, 17))
+$skip = New-Btn $(if ($spec.editing) { $L.cancel } else { $L.skip }) ([System.Drawing.Color]::FromArgb(51, 51, 51)) $FG
 $row.Controls.Add($send)
 $row.Controls.Add($skip)
 $outer.Controls.Add($att)
@@ -472,7 +476,13 @@ if ($spec._test) {
       $tm.Stop()
       if ($spec._test.paste) { Log ("test paste={0}" -f (Add-FromClipboard)) }
       if ($spec._test.answer) { $box.Text = $spec._test.answer }
-      if ($spec._test.pick) { foreach ($o in $items) { $o[1][0].Checked = $true } }
+      if ($spec._test.pick) {
+        foreach ($o in $items) {
+          if ($spec._test.pickAll -and $o[0].multiSelect) {
+            foreach ($option in $o[1]) { $option.Checked = $true }
+          } elseif ($o[1].Count) { $o[1][0].Checked = $true }
+        }
+      }
       if ($spec._test.send) {
         $t2 = New-Object System.Windows.Forms.Timer
         $t2.Interval = [int]$spec._test.send
@@ -498,7 +508,21 @@ $script:why = ""
 $form.Add_FormClosing({ param($o, $c) Log ("closing reason={0} why={1} sent={2}" -f $c.CloseReason, $script:why, [bool]$script:result) })
 $away = New-Object System.Windows.Forms.Timer
 $away.Interval = 2000
-$away.Add_Tick({ try { if ($spec.away_sec -and [W32]::IdleSec() -gt [double]$spec.away_sec) { $script:why = "away"; $form.Close() } } catch { Log "away error: $_" } })
+$away.Add_Tick({
+  if ($spec.owner_event) {
+    try {
+      $owner = [Threading.EventWaitHandle]::OpenExisting([string]$spec.owner_event)
+      $owner.Dispose()
+    } catch [Threading.WaitHandleCannotBeOpenedException] {
+      $script:why = "hook-exited"; $form.Close(); return
+    }
+  }
+  try {
+    if ($spec.away_sec -and [W32]::IdleSec() -gt [double]$spec.away_sec) {
+      $script:why = "away"; $form.Close()
+    }
+  } catch { Log "away error: $_" }
+})
 $away.Start()
 $end = New-Object System.Windows.Forms.Timer
 $end.Interval = [int]$spec.wait_sec * 1000

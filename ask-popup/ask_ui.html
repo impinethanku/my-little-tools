@@ -10,7 +10,9 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden}
-body{font:16px/1.6 "Malgun Gothic","맑은 고딕","Segoe UI",sans-serif;display:flex;flex-direction:column;
+/* 글꼴: Orca 채팅과 같은 Geist(한글은 맑은 고딕), 14px (2026-11-29 주인 요청) */
+@font-face{font-family:"Geist";src:url(__GEIST__) format("woff2");font-weight:100 900;font-display:block}
+body{font:14px/1.6 "Geist","Segoe UI","Malgun Gothic","맑은 고딕",sans-serif;display:flex;flex-direction:column;
   border:1px solid #3a3a3e;border-radius:10px;-webkit-font-smoothing:antialiased}
 ::selection{background:rgba(255,210,63,.35)}
 ::-webkit-scrollbar{width:10px;height:10px}
@@ -40,6 +42,10 @@ li>ul,li>ol{margin:.2em 0 0}
 b{color:#fff}
 code{font-family:Consolas,"D2Coding","Malgun Gothic",monospace;font-size:.9em;background:var(--code);
   color:var(--acc);padding:.1em .35em;border-radius:5px}
+.vis{margin:0 0 .8em;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#141416}
+.vis-cap{font-size:.85em;color:var(--sub);padding:.45em .8em;border-bottom:1px solid var(--line)}
+.vis iframe{display:block;width:100%;height:340px;border:0;background:#fff}
+.vis-miss{padding:.8em;color:var(--sub);font-size:.9em}
 pre{background:#141416;border:1px solid var(--line);padding:.7em .9em;margin:0 0 .8em;border-radius:8px;
   white-space:pre-wrap;word-break:break-all}
 pre code{background:none;color:#e6e6e6;padding:0}
@@ -50,7 +56,8 @@ th{background:#2c2c30;color:#fff;white-space:nowrap}
 tbody tr:nth-child(even) td{background:#222225}
 blockquote{margin:0 0 .7em;padding:.15em 0 .15em .9em;border-left:3px solid var(--acc);color:#cfcfd4}
 hr{border:0;border-top:1px solid var(--line);margin:.9em 0}
-.a{color:#8ab4ff;text-decoration:underline}
+.a{color:#8ab4ff;text-decoration:underline;cursor:pointer}
+.a code{color:inherit}
 
 .q{margin-bottom:22px}
 .q:last-child{margin-bottom:0}
@@ -70,7 +77,7 @@ label.lbl{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
 
 footer{flex:none;border-top:1px solid var(--line);padding:12px 16px 14px}
 textarea,input.memo{width:100%;background:var(--input);color:var(--fg);border:1px solid #3a3a3e;border-radius:8px;
-  font:15.5px/1.55 "Malgun Gothic","Segoe UI",sans-serif;padding:9px 11px;outline:none;resize:none}
+  font:15px/1.55 "Geist","Segoe UI","Malgun Gothic",sans-serif;padding:9px 11px;outline:none;resize:none}
 textarea:focus,input.memo:focus{border-color:var(--acc)}
 textarea{height:7.4em;display:block}
 textarea.bad{border-color:#ff8a80}
@@ -84,7 +91,7 @@ textarea.bad{border-color:#ff8a80}
 .row{display:flex;align-items:center;gap:8px;margin-top:12px}
 .note{font-size:12.5px;color:var(--sub)}
 .note.test{color:#ff8a80}
-.btn{border:0;border-radius:8px;font:15px "Malgun Gothic","Segoe UI",sans-serif;padding:8px 16px;cursor:pointer}
+.btn{border:0;border-radius:8px;font:14px "Geist","Segoe UI","Malgun Gothic",sans-serif;padding:8px 16px;cursor:pointer}
 .btn2{background:#333338;color:var(--fg)}
 .btn2:hover{background:#3d3d43}
 .btn1{background:var(--acc);color:var(--acc-fg);font-weight:bold}
@@ -95,9 +102,9 @@ textarea.bad{border-color:#ff8a80}
 <body>
 <header id="hd">
   <div class="av" id="av"></div>
-  <div><div class="who" id="who"></div><div class="sub" id="sub">질문</div></div>
+  <div><div class="who" id="who"></div><div class="sub" id="sub"></div></div>
   <div class="grow"></div>
-  <button class="x" id="x" title="닫기 (Esc)">✕</button>
+  <button class="x" id="x">✕</button>
 </header>
 <main id="main"></main>
 <footer>
@@ -106,14 +113,27 @@ textarea.bad{border-color:#ff8a80}
   <div class="row">
     <span class="note" id="note"></span>
     <div class="grow"></div>
-    <button class="btn btn2" id="skip">앱에서 답할게요</button>
-    <button class="btn btn1" id="send">보내기<small>Ctrl+Enter</small></button>
+    <button class="btn btn2" id="skip"></button>
+    <button class="btn btn1" id="send"><span id="sendLabel"></span><small>Ctrl+Enter</small></button>
   </div>
 </footer>
 <script>
 var SPEC = __SPEC__;
+var L = SPEC.labels;
+document.documentElement.lang = SPEC.language;
+document.getElementById("sub").textContent = SPEC.editing ? L.settings : L.question;
+document.getElementById("x").title = L.close;
+document.getElementById("skip").textContent = SPEC.editing ? L.cancel : L.skip;
+document.getElementById("sendLabel").textContent = SPEC.editing ? L.save : L.send;
 var host = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
 function post(o){ try { if (host) host.postMessage(JSON.stringify(o)); } catch(e){} }
+// 링크·파일 경로를 누르면 창 밖(기본 브라우저·탐색기)에서 연다(2026-11-29)
+document.addEventListener("click", function(ev){
+  var a = ev.target.closest ? ev.target.closest("a[data-open]") : null;
+  if (!a) return;
+  ev.preventDefault(); ev.stopPropagation();
+  post({type: "open", target: a.getAttribute("data-open")});
+}, true);
 function el(t, c, txt){ var e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; }
 function wrapTables(root){
   var ts = root.querySelectorAll("table");
@@ -125,7 +145,7 @@ document.getElementById("who").textContent = who;
 var av = document.getElementById("av");
 av.textContent = Array.from(who.trim())[0] || "C";
 av.style.background = SPEC.color || "#ffd23f";
-if (SPEC.test) { var n = document.getElementById("note"); n.textContent = "테스트 창: 답은 전달되지 않음"; n.className = "note test"; }
+if (SPEC.test) { var n = document.getElementById("note"); n.textContent = L.test; n.className = "note test"; }
 else if (SPEC.away_note) { document.getElementById("note").textContent = SPEC.away_note; }
 
 var main = document.getElementById("main");
@@ -135,7 +155,7 @@ var items = [];
 var ta = null;
 
 if (SPEC.mode === "questions") {
-  document.getElementById("sub").textContent = SPEC.questions.length > 1 ? "질문 " + SPEC.questions.length + "개" : "질문";
+  document.getElementById("sub").textContent = SPEC.questions.length > 1 ? L.questions + " (" + SPEC.questions.length + ")" : L.question;
   SPEC.questions.forEach(function(q, qi){
     var box = el("div", "q");
     if (q.header) box.appendChild(el("div", "chip", q.header));
@@ -155,7 +175,7 @@ if (SPEC.mode === "questions") {
       if (o.dhtml) { var d = el("div", "od"); d.innerHTML = o.dhtml; t.appendChild(d); }
       row.appendChild(inp); row.appendChild(t); box.appendChild(row); inputs.push(inp);
     });
-    box.appendChild(el("label", "lbl", "직접 입력 / 메모"));
+    box.appendChild(el("label", "lbl", L.note));
     var memo = el("input", "memo"); memo.type = "text"; box.appendChild(memo);
     memo.addEventListener("input", function(){ box.classList.remove("bad"); });
     main.appendChild(box);
@@ -164,24 +184,31 @@ if (SPEC.mode === "questions") {
 } else {
   main.innerHTML = SPEC.html || "";
   wrapTables(main);
-  ansbox.appendChild(el("label", "lbl", "답"));
+  ansbox.appendChild(el("label", "lbl", SPEC.editing ? L.settings : L.answer));
   ansbox.firstChild.style.marginTop = "0";
-  ta = el("textarea"); ta.placeholder = "사진은 Ctrl+V로 붙여 넣을 수 있어요"; ansbox.appendChild(ta);
+  ta = el("textarea"); ansbox.appendChild(ta);
+  if (SPEC.editing) {
+    ta.value = SPEC.initial;
+    ta.spellcheck = false;
+    ta.style.minHeight = "200px";
+  } else {
+    ta.placeholder = L.paste;
+  }
   ta.addEventListener("input", function(){ ta.classList.remove("bad"); });
 }
 
 function addImage(dataUrl){
-  if (!/^data:image\//.test(dataUrl)) return;
+  if (SPEC.editing || !/^data:image\//.test(dataUrl)) return;
   var id = Date.now() + "_" + Math.random().toString(36).slice(2, 6);
   images.push({id: id, data: dataUrl});
   var c = el("div", "att"); var im = el("img"); im.src = dataUrl; c.appendChild(im);
-  var b = el("button", null, "✕"); b.title = "빼기";
+  var b = el("button", null, "✕"); b.title = L.remove;
   b.onclick = function(){ images = images.filter(function(x){ return x.id !== id; }); c.remove(); sizeSoon(); };
   c.appendChild(b); document.getElementById("atts").appendChild(c);
   if (ta) ta.classList.remove("bad");
   sizeSoon();
 }
-function readFile(f){ if (!f || !/^image\//.test(f.type)) return false; var r = new FileReader(); r.onload = function(){ addImage(r.result); }; r.readAsDataURL(f); return true; }
+function readFile(f){ if (SPEC.editing || !f || !/^image\//.test(f.type)) return false; var r = new FileReader(); r.onload = function(){ addImage(r.result); }; r.readAsDataURL(f); return true; }
 document.addEventListener("paste", function(e){
   var it = (e.clipboardData && e.clipboardData.items) || [], got = false;
   for (var i = 0; i < it.length; i++) if (it[i].kind === "file" && readFile(it[i].getAsFile())) got = true;
@@ -205,9 +232,9 @@ function collect(){
   items.forEach(function(it){
     var typed = it.memo.value.trim(), a;
     var sel = it.inputs.filter(function(x){ return x.checked; }).map(function(x){ return x.value; });
-    if (it.q.multiSelect) { a = sel.join(", "); if (typed) a = a ? a + " (메모: " + typed + ")" : typed; }
-    else { a = (sel[0] && typed) ? sel[0] + " (메모: " + typed + ")" : (sel[0] || typed); }
-    if (!a && imgs.length) a = "사진 참고";
+    if (it.q.multiSelect) { a = sel.join(", "); if (typed) a = a ? a + " (" + L.memo + ": " + typed + ")" : typed; }
+    else { a = (sel[0] && typed) ? sel[0] + " (" + L.memo + ": " + typed + ")" : (sel[0] || typed); }
+    if (!a && imgs.length) a = L.image;
     if (!a) { ok = false; it.box.classList.add("bad"); }
     ans[it.q.question] = a;
   });
@@ -219,6 +246,7 @@ document.getElementById("send").onclick = doSend;
 document.getElementById("skip").onclick = function(){ post({type: "skip"}); };
 document.getElementById("x").onclick = function(){ post({type: "close"}); };
 document.addEventListener("keydown", function(e){
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Escape") { e.preventDefault(); post({type: "close"}); }
   else if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); doSend(); }
 });
@@ -252,8 +280,18 @@ window.addEventListener("load", function(){
   if (t) {
     if (t.img) addImage(t.img);
     if (t.answer && ta) ta.value = t.answer;
-    if (t.pick) items.forEach(function(it){ if (it.inputs[0]) { it.inputs[0].checked = true; it.inputs[0].dispatchEvent(new Event("change")); } });
-    setTimeout(function(){ post({type: "ready"}); if (t.send) setTimeout(doSend, 50); }, 300);
+    if (t.pick) items.forEach(function(it){
+      var choices = t.pickAll && it.q.multiSelect ? it.inputs : it.inputs.slice(0, 1);
+      choices.forEach(function(input){ input.checked = true; input.dispatchEvent(new Event("change")); });
+    });
+    setTimeout(function(){
+      post({type: "ready"});
+      if (t.key) {
+        document.dispatchEvent(new KeyboardEvent("keydown", {key: t.key, ctrlKey: t.key === "Enter"}));
+      } else if (t.send) {
+        setTimeout(doSend, 50);
+      }
+    }, 300);
   }
 });
 </script>

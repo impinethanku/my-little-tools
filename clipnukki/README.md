@@ -1,84 +1,74 @@
 # ClipNukki
 
-복사한 이미지의 배경을 지워서 다시 클립보드에 넣어 주는 윈도우 트레이 도구입니다.
-이미지를 복사하고 트레이 아이콘을 더블클릭한 뒤, 원하는 곳에 붙여 넣으면 됩니다.
+[한국어](README.ko.md)
 
-[English](#english)
+When I'm working on a design, removing the background from one image can mean opening another program, saving a PNG and loading it back in. ClipNukki skips that.
 
-## 내려받기
+Copy an image, double-click the ClipNukki icon in the Windows tray, and paste the result straight into your work. Nothing is saved to disk. After the model has been downloaded once, everything runs locally.
 
-[Releases](https://github.com/impinethanku/my-little-tools/releases/latest)에서 `ClipNukki.exe`를 받아 실행하세요. 설치 과정은 없습니다.
+"Nukki" comes from the Korean design term 누끼 따기 (nukki ttagi), which means cutting a subject out of its background.
 
-처음 실행하면 "Windows의 PC 보호" 창이 뜰 수 있습니다. 코드 서명을 하지 않은 프로그램이라서 그렇습니다.
-1. 창에서 **추가 정보**를 누릅니다.
-2. **실행**을 누릅니다.
+![Same photo, background removed with the Lite model (left) and the General model (right)](images/lite-vs-general.jpg)
 
-## 쓰는 법
+Left: Lite model. Right: General model. Same photo.
 
-1. 브라우저, 캡처 도구, 탐색기 등에서 이미지를 복사합니다.
-2. 작업 표시줄 오른쪽의 ClipNukki 아이콘을 더블클릭합니다.
-3. "누끼 완료" 알림이 뜨면 포토샵, 피그마, 카카오톡 등에 붙여 넣습니다.
+## Download
 
-아이콘이 안 보이면 작업 표시줄 오른쪽의 **^** 를 누르세요. 윈도우 11은 새 아이콘을 그 안에 숨겨 둡니다. 거기서 아이콘을 작업 표시줄로 끌어다 놓으면 계속 보입니다.
+Get `ClipNukki.exe` from [Releases](https://github.com/impinethanku/my-little-tools/releases/latest) and run it. There is no installer.
 
-처음 한 번은 모델 파일(214MB)을 내려받느라 시간이 걸립니다.
-아이콘을 오른쪽 클릭하면 품질을 바꾸거나, 모델 폴더를 열거나, 종료할 수 있습니다.
+Windows may show "Windows protected your PC" because the app isn't code-signed. Click **More info**, then **Run anyway**.
 
-| 품질 | 모델 크기 | 한 장 시간 | 최대 메모리 |
+## Use
+
+1. Copy an image from a browser, a screenshot tool, File Explorer or anywhere else.
+2. Double-click the ClipNukki icon in the tray.
+3. When the "done" notice appears, paste.
+
+If you can't see the icon, click the **^** at the right end of the taskbar. Windows 11 hides new tray icons there; drag ClipNukki onto the taskbar to keep it visible.
+
+Right-click the icon to switch model or language, open the model folder, or quit. The interface follows your Windows display language by default, and you can pick English or Korean yourself.
+
+## Supported formats
+
+| | Formats |
+|---|---|
+| Input | Clipboard images (PNG, DIBV5, DIB), and image files copied in File Explorer that Pillow can read, including WebP files. Only the first frame of a multi-frame file is processed |
+| Output | PNG and DIBV5, which keep transparency, and a DIB composited on white |
+
+WebP is input only; ClipNukki does not write WebP. Whether the transparent background survives depends on which clipboard format the receiving app takes: some get transparency, others get the white-background version.
+
+## Good to know
+
+- If you copy something else while an image is being processed, your new copy is left alone and is not overwritten by the result.
+- An image that is already mostly transparent (more than 5% of pixels with almost no opacity) skips background removal. When removal does run, the original semi-transparent areas and colors are kept.
+- The model is unloaded from memory after 5 idle minutes.
+
+## Models and performance
+
+The first run downloads the model you picked. Lite is the default.
+
+| Model | Download | Time per image | Peak memory |
 |---|---|---|---|
-| 기본 | 214MB | 약 4초 | 약 6GB |
-| 고품질 | 928MB | 약 6초 | 약 7GB |
+| Lite (default) | 214 MiB | about 4 s | about 6 GB |
+| General (higher quality) | 928 MiB | about 6 s | about 7 GB |
 
-시간과 메모리는 한 PC에서 잰 값이라 PC마다 다릅니다. 메모리가 8GB 이하인 PC에서는 다른 프로그램을 닫고 쓰는 편이 좋습니다.
+Measured on one PC on the CPU, so your numbers will differ. On PCs with 8 GB of RAM or less, close other apps first.
 
-이미지는 PC 밖으로 나가지 않습니다. 인터넷은 모델 파일을 처음 받을 때만 씁니다.
+Images never leave your PC. The internet is used only to download the model the first time.
 
-## 파일 위치
+## What I've checked
 
-모델, 설정, 기록은 `%LOCALAPPDATA%\ClipNukki`에 저장됩니다. 지우려면 이 폴더를 지우면 됩니다.
+- On Windows, with the real clipboard: PNG, DIBV5 and DIB input and output, a WebP file copied in File Explorer, simulated browser copies, and keeping a new copy made during processing.
+- Pasting the result: Photoshop 27.10 keeps the transparent background (it pastes as a new layer). Illustrator 30.8.2 pastes it on white. Premiere Pro 26.5.2 does not accept a pasted clipboard image.
 
-## 라이선스
-
-MIT(저장소 맨 위 LICENSE). 배경 제거 모델은 [BiRefNet](https://github.com/ZhengPeng7/BiRefNet)(MIT)이고, 모델 파일은 [rembg](https://github.com/danielgatis/rembg)(MIT)가 배포하는 ONNX 변환본을 받습니다.
-
----
-
-## English
-
-A Windows tray tool that removes the background from the image on your clipboard and puts the result back.
-Copy an image, double-click the tray icon, then paste.
-
-### Download
-
-Get `ClipNukki.exe` from [Releases](https://github.com/impinethanku/my-little-tools/releases/latest) and run it. No installation needed.
-
-Windows may show a "Windows protected your PC" screen because the app isn't code-signed. Click **More info**, then **Run anyway**.
-
-### How to use
-
-1. Copy an image from a browser, a screenshot tool, File Explorer, or anywhere else.
-2. Double-click the ClipNukki icon in the taskbar tray.
-3. When you see the "done" notice, paste into Photoshop, Figma, a chat app, and so on.
-
-If you can't see the icon, click the **^** at the right end of the taskbar. Windows 11 hides new icons there; drag ClipNukki onto the taskbar to keep it visible.
-
-The first run downloads a 214MB model file. Right-click the icon to change quality, open the model folder, or quit.
-
-| Quality | Model size | Time per image | Peak memory |
-|---|---|---|---|
-| Default | 214MB | about 4 s | about 6 GB |
-| High | 928MB | about 6 s | about 7 GB |
-
-Measured on one PC, so your numbers will differ. On PCs with 8 GB of RAM or less, close other apps first.
-
-Images never leave your PC. The internet is only used to download the model the first time.
-
-The interface is in Korean.
-
-### Files
+## Where files go
 
 Models, settings and logs are stored in `%LOCALAPPDATA%\ClipNukki`. Delete that folder to remove them.
 
-### License
+## Build from source
 
-MIT. The background removal model is [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) (MIT), downloaded as the ONNX export published by [rembg](https://github.com/danielgatis/rembg) (MIT).
+Install Python and the packages in `requirements-build.txt`, then run `.\build.ps1` in PowerShell. It produces `dist\ClipNukki.exe` (a single-file PyInstaller build).
+
+## License
+
+MIT (see LICENSE at the top of the repository). The background removal model is [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) (MIT), downloaded as the ONNX export published by [rembg](https://github.com/danielgatis/rembg) (MIT).

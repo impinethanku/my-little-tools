@@ -1,7 +1,7 @@
 """ask_popup 창에 쓰는 작은 마크다운 → HTML 변환기 (외부 라이브러리 없음).
 
 표, 제목, 목록(중첩), 인용, 코드 블록, 구분선, 굵게·기울임·취소선·인라인 코드·링크 글자를 다룬다.
-질문 창(WebView2, 못 띄우면 예전 WebBrowser 창)에서 채팅처럼 보이게 하려는 것이라 CommonMark를 다 따르지는 않는다.
+창(WebBrowser, IE11 엔진)에서 채팅처럼 보이게 하려는 것이라 CommonMark를 다 따르지는 않는다.
 """
 import html
 import re
@@ -40,6 +40,12 @@ def _is_sep(line):
     return bool(c) and all(_SEP_CELL.match(x) for x in c)
 
 
+# 눌러 열 수 있게 바꿀 글: 웹 주소, 드라이브 문자로 시작하는 파일 경로(끝의 문장부호는 뺌)
+_END = r"(?=[.,;:!?)\]'\"]*(?:\s|$|<|&lt;|\x00))"
+_URL = re.compile(r"https?://[^\s<>\"'`\x00]+?" + _END)
+_PATH = re.compile(r"(?<![\w/])[A-Za-z]:[\\/][^\s<>\"'`|*?\x00]+?" + _END)
+
+
 def inline(t):
     """한 줄 안의 마크다운. 먼저 HTML을 이스케이프하고 코드 조각은 따로 보관한다."""
     keep = []
@@ -48,10 +54,22 @@ def inline(t):
         keep.append(s)
         return f"\x00{len(keep) - 1}\x00"
 
-    t = re.sub(r"(`+)(.+?)\1", lambda m: stash("<code>" + html.escape(m.group(2).strip()) + "</code>"), t)
+    def link(target, inner):
+        # 팝업 창에서 누르면 기본 브라우저·탐색기로 연다(2026-11-29 주인 요청). 여는 곳은 ask_popup_wv.ps1 Open-Target
+        tg = html.escape(html.unescape(target).strip(), quote=True)
+        return stash('<a class="a" href="#" data-open="' + tg + '">' + inner + "</a>")
+
+    def code(m):
+        c = m.group(2).strip()
+        h = "<code>" + html.escape(c) + "</code>"
+        return link(c, h) if (_URL.fullmatch(c) or _PATH.fullmatch(c)) else stash(h)
+
+    t = re.sub(r"(`+)(.+?)\1", code, t)
     t = html.escape(t, quote=False)
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"[\1]", t)
-    t = re.sub(r"\[([^\]]+)\]\(([^)\s]+)[^)]*\)", lambda m: stash('<span class="a">' + m.group(1) + "</span>"), t)
+    t = re.sub(r"\[([^\]]+)\]\(([^)\s]+)[^)]*\)", lambda m: link(m.group(2), m.group(1)), t)
+    t = _URL.sub(lambda m: link(m.group(0), m.group(0)), t)
+    t = _PATH.sub(lambda m: link(m.group(0), m.group(0)), t)
     t = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])", r"<b>\1</b>", t)
     t = re.sub(r"(?<!\*)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)", r"<i>\1</i>", t)
@@ -102,7 +120,39 @@ def _render_list(items):
     return "".join(out)
 
 
-def to_html(md):
+_VISUAL = re.compile(r"^\s*::orca-visual\{(.*)\}\s*$")
+
+
+def _visual(attrs, missing):
+    """Orca 채팅의 ::orca-visual{file=... title=...} 그림을 팝업에도 보이게 iframe으로 넣는다.
+    파일은 ORCA_CHAT_SCRATCH_DIR, 없으면 orca/chat-scratch/* 중 가장 최근 같은 이름에서 찾는다."""
+    import glob, os
+    a = dict(re.findall(r'(\w+)="([^"]*)"', attrs))
+    name, title = os.path.basename(a.get("file", "")), a.get("title", "") or a.get("file", "Visual")
+    path = ""
+    d = os.environ.get("ORCA_CHAT_SCRATCH_DIR", "")
+    if name and d and os.path.isfile(os.path.join(d, name)):
+        path = os.path.join(d, name)
+    elif name:
+        root = os.path.join(os.environ.get("APPDATA", ""), "orca", "chat-scratch")
+        hits = glob.glob(os.path.join(root, "*", glob.escape(name)))
+        if hits:
+            path = max(hits, key=os.path.getmtime)
+    cap = '<div class="vis-cap">' + html.escape(title) + "</div>"
+    if path and name.lower().endswith(('.html', '.htm')):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as file:
+                doc = file.read(1_500_001)
+            if len(doc) > 1_500_000:
+                raise OSError('Visual exceeds size limit')
+            return ('<div class="vis">' + cap + '<iframe sandbox="allow-scripts" srcdoc="'
+                    + html.escape(doc, quote=True) + '"></iframe></div>')
+        except OSError:
+            pass
+    return '<div class="vis">' + cap + '<div class="vis-miss">' + html.escape(missing) + '</div></div>'
+
+
+def to_html(md, missing_visual="Open the visual in Orca."):
     lines = md.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out, para, i, n = [], [], 0, len(lines)
 
@@ -123,6 +173,9 @@ def to_html(md):
             i += 1
             out.append("<pre><code>" + html.escape("\n".join(buf)) + "</code></pre>")
             continue
+        m = _VISUAL.match(ln)
+        if m:
+            flush(); out.append(_visual(m.group(1), missing_visual)); i += 1; continue
         if not ln.strip():
             flush(); i += 1; continue
         m = _HEAD.match(ln)

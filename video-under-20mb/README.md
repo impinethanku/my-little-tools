@@ -1,55 +1,64 @@
-# 영상 20MB 아래로 줄이기
+# Video Under 20MB
 
-더블클릭 한 번으로 영상을 20MB(20,000,000바이트) 아래 MP4로 줄이는 윈도우 배치 파일입니다. 메신저처럼 올릴 수 있는 크기가 정해진 곳에 클립을 보낼 때 씁니다.
+[한국어](README.ko.md)
 
-| 파일 | 줄이는 영상 |
+Ever tried to share a game clip in a chat like Discord and hit the file size limit?
+
+I record game footage with Medal and do simple cuts there too. Opening yet another program to compress the clip after editing was a chore, so I made this.
+
+When you run it, it finds only the videos modified in the last hour in the Medal edits folder and compresses them to under 20MB with FFmpeg. You can also drop videos into an ordinary folder and compress those.
+
+| File | What it compresses |
 |---|---|
-| `compress_recent.bat` | 정해 둔 폴더(기본 `C:\Medal\Edits`)에서 최근 1시간 안에 만든 영상. 다 줄이면 원본은 휴지통으로 |
-| `compress.bat` | 배치 파일 옆 `originals` 폴더에 넣은 영상 전부. 원본은 그대로 둠 |
+| `compress_recent.bat` | Videos modified within the last hour in your Medal edits folder (default `C:\Medal\Edits`) |
+| `compress.bat` | Videos you put in the `originals` folder next to the batch file |
 
-결과는 배치 파일과 같은 폴더에 저장됩니다(`compress_recent.bat`은 `원래이름.under20mb.mp4`, `compress.bat`은 `원래이름.mp4.under20mb.mp4`).
+Double-click either one, or drag video files or a folder onto it. Both run the same engine (`compress.ps1`) and share one settings file, `compress.settings.json`. Results go next to the batch file by default, named like `originalname.under20mb.mp4`; if you change the target size, the name changes with it.
 
-## 먼저 FFmpeg 설치
+## Install FFmpeg first
 
-이 배치 파일은 FFmpeg의 `ffmpeg`와 `ffprobe`를 부릅니다. 둘 중 하나로 설치하세요.
+The tool calls FFmpeg's `ffmpeg` and `ffprobe`, looking on your PATH and in `C:\ffmpeg\bin`. Install it either way:
 
-**winget(윈도우 10·11 기본 포함)**
+**winget**
 ```
 winget install --id Gyan.FFmpeg -e
 ```
-설치한 뒤 열려 있던 탐색기·터미널을 닫았다가 다시 열어야 PATH가 반영됩니다.
+Close and reopen any open Explorer or terminal windows so the new PATH is picked up.
 
-**직접 받기**
-1. https://www.gyan.dev/ffmpeg/builds/ 에서 `ffmpeg-release-essentials.zip`을 받습니다.
-2. 압축을 풀어 `C:\ffmpeg`로 옮깁니다(`C:\ffmpeg\bin\ffmpeg.exe`가 되게). `compress_recent.bat`은 이 위치를 따로 찾아봅니다.
-3. 다른 위치에 두었거나 `compress.bat`을 쓰면, 시작 메뉴에서 "시스템 환경 변수 편집" → 환경 변수 → 사용자 변수 `Path` → 편집 → 새로 만들기로 `bin` 폴더 경로를 넣습니다.
-4. 새 터미널에서 `ffmpeg -version`이 나오면 됩니다.
+**Manual download**
+1. Download `ffmpeg-release-essentials.zip` from https://www.gyan.dev/ffmpeg/builds/.
+2. Unzip it to `C:\ffmpeg` so that `C:\ffmpeg\bin\ffmpeg.exe` exists.
+3. If you put it elsewhere, add its `bin` folder to your `Path` environment variable.
+4. In a new terminal, `ffmpeg -version` should print a version.
 
-## 쓰는 법
+## Settings
 
-- `compress_recent.bat`: 파일을 메모장으로 열어 `# ---- settings ----` 아래 값을 바꿉니다.
-  - `$inputDir`: 영상을 가져올 폴더
-  - `$withinHours`: 몇 시간 안에 만든 영상까지 가져올지(기본 1)
-  - `$deleteOriginal`: 다 줄인 원본을 휴지통으로 보낼지(`$true`/`$false`)
-  
-  저장하고 더블클릭합니다.
-- `compress.bat`: 한 번 더블클릭하면 `originals` 폴더가 생깁니다. 거기에 영상을 넣고 다시 더블클릭합니다.
+Without a settings file the defaults apply. To change values, run `compress.bat -InitSettings` to copy the example to `compress.settings.json` (it stops if the file already exists), then edit it in Notepad. Relative paths are resolved from the batch file's folder.
 
-## 하는 일
+| Key | Meaning |
+|---|---|
+| `TargetMB` | Target size (default 20, meaning under 20,000,000 bytes) |
+| `Manual.InputDir`, `Recent.InputDir` | Where to read videos from |
+| `Manual.OutputDir`, `Recent.OutputDir` | Where to write results |
+| `Recent.WithinHours` | How many hours back to look (default 1) |
+| `Manual.OriginalAction`, `Recent.OriginalAction` | What to do with an original once it is compressed: `Keep` (leave it, the default) or `Recycle` (send it to the Recycle Bin) |
 
-1. `ffprobe`로 영상 길이를 읽고, 19MB를 목표로 영상 비트레이트를 계산합니다(소리 96kbps 몫을 뺌).
-2. H.264(`libx264`, `-preset medium`, `yuv420p`)로 2패스 인코딩합니다. 가로세로는 짝수로 맞추고(`scale=trunc(iw/2)*2:trunc(ih/2)*2`), 소리는 첫 번째 트랙만 AAC 96kbps 스테레오로, `-movflags +faststart`를 붙입니다.
-3. 결과가 20MB를 넘으면 비트레이트를 15% 낮춰 다시, 최대 4번 시도합니다.
-4. 이미 20MB 아래인 MP4는 다시 인코딩하지 않고 복사만 합니다. 이미 줄인 영상은 건너뜁니다. `compress_recent.bat`은 다른 프로그램이 아직 쓰고 있는 파일도 건너뜁니다.
+`-SettingsPath` points at a different settings file. The settings file can hold personal paths, so it is listed in `.gitignore`.
 
-읽는 확장자: mp4, mov, mkv, avi, webm, m4v, mts, m2ts. 아주 긴 영상은 20MB 안에 넣을 수 없어 건너뜁니다.
+## What it does
 
----
+1. Reads the duration with `ffprobe` and uses 95% of the target (19,000,000 bytes by default) as the bitrate budget, minus the audio share.
+2. Encodes H.264 (`libx264`, `-preset medium`, `yuv420p`) in two passes, with even width and height, the first audio track only as stereo AAC, and `-movflags +faststart`.
+3. If the result is still over the target, lowers the bitrate by 15% and tries again, up to four attempts.
+4. An MP4 that is already under the target is copied without re-encoding.
+5. Only after the result has a video stream and decodes through to the end in FFmpeg does it touch the original, as your settings say. The default is to keep it.
 
-## English
+Input extensions: mp4, mov, mkv, avi, webm, m4v, mts, m2ts. Subfolders are not searched.
 
-Windows batch files that shrink videos under 20MB (20,000,000 bytes) with one double-click. `compress_recent.bat` takes videos made in the last hour from a folder you set (default `C:\Medal\Edits`) and sends the originals to the Recycle Bin when done. `compress.bat` takes everything in the `originals` folder next to it and leaves the originals alone.
+- If you re-edit the same video in Medal, it produces a new result. Earlier results are never overwritten; a number such as `.2` or `.3` is added. A record of what was processed (source path, size, modified time, hash) is kept in `.video-under-size` in the output folder and contains local paths.
+- With a small target or a long video, the bitrate may be too low: it lowers audio and video quality and warns you. If four attempts are not enough, it tells you to use a larger target or a shorter clip and stops.
+- A file another program is using, or one that changes during encoding, is not processed; just run it again. Only one run processes files at a time.
 
-Install FFmpeg first: `winget install --id Gyan.FFmpeg -e`, or download the essentials build from https://www.gyan.dev/ffmpeg/builds/, unzip it to `C:\ffmpeg` and add `C:\ffmpeg\bin` to your `Path`.
+## What I've checked
 
-It reads the duration with ffprobe, aims for 19MB, encodes H.264 in two passes with AAC 96kbps audio, and if the file is still over 20MB, lowers the bitrate by 15% and tries again, up to four attempts in all.
+Windows 11, Windows PowerShell 5.1 and the Gyan FFmpeg 2026-02-09 build, with synthetic videos (mp4 and mov).

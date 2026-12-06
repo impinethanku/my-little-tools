@@ -1,29 +1,34 @@
-# 검토 에이전트
+# Review Agents
 
-Claude Code 서브에이전트 예시입니다. 관점 하나씩을 맡은 별도의 Claude가, 결과물을 만든 대화의 판단은 넘겨받지 않고 완성된 결과물만 받아 검토합니다. 모두 의견만 내고 원본 파일은 고치지 않도록 지침에 적었습니다.
+[한국어](README.ko.md)
 
-| 파일 | 검토자 | 쓸 수 있는 도구 |
+A set of Claude Code subagents I use to review writing, comics, UI, data and more. Each is a separate Claude with one point of view: it receives only the finished work, not the reasoning of the session that produced it, and reviews that. All of them only give opinions; their instructions say not to edit the original files.
+
+| File | Reviewer | Tools it can use |
 |---|---|---|
-| `blog-tech-savvy.md` | 블로그 독자(기계에 밝은 20대): 맥락, 글 흐름, 얕은 기술 설명 | 파일 열기·찾기 |
-| `blog-noob-genz.md` | 블로그 독자(기계를 잘 모르는 20대): 막히는 용어, 해석 안 되는 문장 | 파일 열기·찾기 |
-| `comic-script-reviewer.md` | 만화 말투 검수자: 사람이 실제로 하는 말인지, 앞 컷과 이어지는지 | 파일 열기·찾기·저장 |
-| `fact-checker.md` | 팩트체커: 날짜·숫자를 공식 원문과 대조 | 파일, 웹 검색 |
-| `comic-art-reviewer.md` | 만화 디자인 검수자: 레터링, 말풍선, 구도 | 파일 열기·찾기·저장 |
-| `screen-designer.md` | 화면 디자이너: 스크린샷에서 정렬, 줄바꿈, 넘침, 의미 없는 장식 | 파일 열기·찾기 |
-| `app-first-user.md` | 처음 쓰는 사용자: 웹 도구 화면을 순서대로 보며 어디서 막히는지 | 파일 열기·찾기 |
-| `repo-public-checker.md` | 공개 저장소 검수원: 올리기 전에 개인 정보, 비밀 키, 숫자 불일치 | 파일, 읽기용 명령 |
-| `voc-reviewer.md` | VOC 검수자: AI가 붙인 분류 라벨을 기준 문서대로 다시 봄 | 파일 열기 |
+| `blog-tech-savvy.md` | Blog reader who knows tech (20s): context, flow, shallow explanations | open and search files |
+| `blog-noob-genz.md` | Blog reader who doesn't know tech (20s): confusing terms, sentences that don't parse | open and search files |
+| `comic-script-reviewer.md` | Comic dialogue reviewer: would a person really say this, does it follow the previous panel | open, search, write files |
+| `fact-checker.md` | Fact checker: checks dates and numbers against official sources | files, web search |
+| `comic-art-reviewer.md` | Comic art reviewer: lettering, speech bubbles, composition | open, search, write files |
+| `screen-designer.md` | Screen designer: alignment, line breaks, overflow and pointless decoration in screenshots | open and search files |
+| `app-first-user.md` | First-time user: walks through a web tool's screens and finds where they get stuck | open and search files |
+| `repo-public-checker.md` | Public repo checker: personal info, secret keys and mismatched numbers before you publish | files, read-only commands |
+| `voc-reviewer.md` | VOC reviewer: re-checks AI-assigned classification labels against the criteria document | open files |
 
-## 쓰는 법
+## How to use
 
-1. 쓰고 싶은 md 파일을 `%USERPROFILE%\.claude\agents\`(모든 프로젝트) 또는 프로젝트의 `.claude\agents\`에 복사합니다.
-2. Claude Code를 다시 열면 `/agents`에 보입니다.
-3. "블로그 리뷰해 줘", "팩트체크 해 줘"처럼 요청하거나, 에이전트 이름을 직접 불러 맡깁니다.
+1. Copy the md files you want into `~/.claude/agents/` (on Windows `%USERPROFILE%\.claude\agents\`, for all projects) or a project's `.claude/agents/`.
+2. Restart Claude Code; they should show up in `/agents`.
+3. Ask in plain words ("review this blog post", "fact-check this") or call an agent by name.
 
-파일 맨 위의 `tools`는 쓸 수 있는 도구, `model`은 돌릴 모델입니다. 필요에 맞게 바꿔 쓰세요. 지침은 한국어로 썼고 결과도 한국어로 냅니다.
+`tools` at the top of each file lists the tools it may use, and `model` the model it runs on (`opus`, `sonnet`, `haiku`). Change them to suit you. The instructions are written in Korean and the agents answer in Korean.
 
----
+## Good to know
 
-## English
-
-Example Claude Code subagents. Each one is a separate Claude with one point of view that receives only the finished work, not the reasoning of the session that made it, and only reports; none edits the original files. Copy a file into `~/.claude/agents/` (or a project's `.claude/agents/`) and restart Claude Code. The instructions are in Korean.
+- No file depends on other tools, skills or scripts. File paths are given by whoever calls the agent, so there are no paths to edit.
+- What to pass in: the two blog agents take a post's file path; `app-first-user` and `screen-designer` take screenshot paths; the `comic-*` agents take the dialogue list and comic image paths; `voc-reviewer` takes the classification criteria document and the first-pass classification file; `repo-public-checker` takes the path of the repository to inspect.
+- `comic-art-reviewer`, `comic-script-reviewer` and `voc-reviewer` were made for Korean comics and game-feedback work, so you need to rewrite their instructions to use them for anything else.
+- `app-first-user`, `comic-art-reviewer` and `screen-designer` are set to `opus` and read images, which costs more. Change `model` to bring it down.
+- The three files with `Write` (`comic-*`, `fact-checker`) say in their instructions not to edit your files, but the tool permission itself allows writing. Remove `Write` from `tools` if you don't need it. Likewise, `repo-public-checker` is only told not to run commands that change anything; `Bash` isn't restricted.
+- I haven't checked in this repository that a copied file appears in Claude Code's `/agents` list.

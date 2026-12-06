@@ -1,91 +1,49 @@
-# 질문 창 (Claude Code 훅)
+# Ask Popup (question popup for Claude Code)
 
-Claude Code가 질문하면 화면 오른쪽 아래, 다른 창들 위에 작은 창을 띄워 그 자리에서 답하게 해 주는 훅입니다. 세션을 여러 개 돌리거나 다른 일을 하다가 Claude가 답을 기다리는 걸 놓치지 않으려고 만들었습니다. 윈도우 전용입니다.
+[한국어](README.ko.md)
 
-- **선택지 질문**(AskUserQuestion): 선택지와 설명, 직접 입력하는 칸을 보여 주고, 고른 답을 Claude에게 넘깁니다.
-- **질문으로 끝난 답**: Claude의 답이 질문으로 끝나면 그 답을 표·목록까지 채팅처럼 보여 주고 답하는 칸을 띄웁니다. 아주 긴 답은 끝부분 3,000자만 보입니다.
-- 창 맨 위에 어느 프로젝트(작업 폴더의 git 저장소 이름)가 물었는지 이름과 색 동그라미가 뜹니다.
-- 사진을 붙여 넣으면(Ctrl+V) 파일로 저장해 그 경로를 답과 같이 넘깁니다.
-- **앱에서 답할게요**를 누르면 창이 닫히고, 평소처럼 Claude Code에서 답하면 됩니다.
-- 2분 넘게 키보드·마우스 입력이 없으면 선택지 창은 띄우지 않고, 떠 있던 선택지 창도 3분 동안 입력이 없으면 닫힙니다.
+I use several Claude Code sessions at once through Orca. You hand a task to an AI, wait a long while, switch back to the Orca tab, and find it asked a confirmation question at the very start and never began the work. Has that happened to you?
 
-## 파일
+Ask Popup shows a popup on the side of your screen when Claude Code asks you something. It doesn't steal focus while you're typing in another program. You can answer right in the popup: Ctrl+Enter sends and Esc closes it. It shows which project is asking, and it supports multiple-choice questions and image attachments.
 
-| 파일 | 하는 일 |
-|---|---|
-| `ask_popup.py` | 훅 본체. Claude가 보낸 내용을 읽고 창을 띄운 뒤 답을 돌려줌. **설정은 이 파일 맨 위** |
-| `ask_md.py` | Claude의 마크다운(표, 제목, 목록, 코드)을 창에 맞는 HTML로 바꿈. 외부 라이브러리 없음 |
-| `ask_ui.html` | 창 안 화면(HTML 한 장) |
-| `ask_popup_wv.ps1` | 테두리 없는 창에 WebView2로 `ask_ui.html`을 띄움 |
-| `ask_popup_ui.ps1` | WebView2를 못 띄울 때 쓰는 예전 Windows Forms 창 |
+It's built on Claude Code hooks, so it isn't Orca-only. If you use another tool, set which app suppresses the popup and which app the "Answer in the app" button brings forward to match your setup.
 
-## 설치
+![Multiple-choice popup (Korean UI)](images/choices-ko.jpg)
 
-1. Python 3.10 이상(추가 패키지 없음)과 PowerShell(윈도우 기본)이 필요합니다.
-2. 이 폴더를 원하는 곳에 둡니다. 예: `C:\Users\<사용자>\.claude\hooks\ask-popup`
-3. **WebView2 파일 넣기(권장)**: 없으면 예전 창으로 뜹니다.
-   1. https://www.nuget.org/packages/Microsoft.Web.WebView2 에서 **Download package**로 `.nupkg`를 받습니다.
-   2. 확장자를 `.zip`으로 바꿔 압축을 풉니다.
-   3. 이 폴더 안에 `wv2` 폴더를 만들고 아래 세 파일을 복사합니다.
-      - `lib\net462\Microsoft.Web.WebView2.Core.dll`
-      - `lib\net462\Microsoft.Web.WebView2.WinForms.dll`
-      - `runtimes\win-x64\native\WebView2Loader.dll`
-   4. WebView2 런타임은 윈도우 11에 기본으로 들어 있습니다. 윈도우 10이면 https://developer.microsoft.com/microsoft-edge/webview2/ 에서 Evergreen 런타임을 설치합니다.
-4. Claude Code 설정 파일(`%USERPROFILE%\.claude\settings.json`)의 `hooks`에 아래를 넣습니다. 경로는 2번에서 둔 곳으로 바꿉니다. 이미 `hooks`가 있으면 같은 이름의 배열에 항목만 더합니다.
+![Popup for a reply that ends in a question, with a table (Korean UI)](images/text-ko.jpg)
 
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          { "type": "command", "command": "python C:/Users/<사용자>/.claude/hooks/ask-popup/ask_popup.py pre", "timeout": 1600 }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          { "type": "command", "command": "python C:/Users/<사용자>/.claude/hooks/ask-popup/ask_popup.py stop", "timeout": 1600, "asyncRewake": true }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          { "type": "command", "command": "python C:/Users/<사용자>/.claude/hooks/ask-popup/ask_popup.py close", "timeout": 10 }
-        ]
-      }
-    ]
-  }
-}
+The screenshots show the Korean UI. The default language is English.
+
+## What it does
+
+- **Multiple-choice questions** (AskUserQuestion): shows the options with their descriptions and a free-text box, and hands your choice back to Claude.
+- **Replies that end in a question**: when Claude's reply ends with a question, the popup shows the reply, tables and lists included, with an answer box. Only the last 3,000 characters are shown. Detecting a question relies on Korean and English punctuation and request phrasing, so it can miss one or pop up when it shouldn't.
+- **Answer in the app**: closes the popup and brings the app you configured to the front. It does not forward your answer; you reply in Claude Code as usual.
+- If you answer in Claude Code first, the open popup closes.
+- With no keyboard or mouse input, a multiple-choice popup is skipped (default 120 s) or closed (default 180 s).
+- A second popup for the same session is blocked; questions from different sessions each get their own window.
+- If WebView2 isn't available, a Windows Forms window is used instead.
+
+## Setup
+
+You need Windows, Python 3.10 or later, Windows PowerShell 5.1, and a Claude Code version whose command hooks support `args` and `asyncRewake`. Put this folder somewhere permanent and run in PowerShell:
+
+```powershell
+python .\manage_hooks.py check      # check WebView2
+python .\manage_hooks.py install    # register the hooks (backs up your settings, keeps other hooks)
+python .\ask_popup.py settings      # settings window: language, timings, apps
 ```
 
-- `pre`: 선택지 질문 직전에 창을 띄웁니다.
-- `stop`: 답을 마칠 때 실행됩니다. `asyncRewake`라서 Claude Code 화면은 바로 풀리고, 창에서 답하면 Claude가 다시 깨어납니다.
-- `close`: Claude Code에서 먼저 답하면 떠 있던 창을 닫습니다.
+Restart Claude Code afterwards. To remove the hooks, run `python .\manage_hooks.py uninstall`. [USAGE.md](USAGE.md) has the WebView2 files, every setting, and example settings for Orca, Windows Terminal and VS Code.
 
-Claude Code를 다시 열면 적용됩니다.
+The UI is in English by default; set `LANGUAGE` to `ko` for Korean. Settings are saved to `ask-popup.local.json`, so you never edit the source.
 
-## 설정 (`ask_popup.py` 맨 위)
+## What I've checked
 
-| 이름 | 기본값 | 뜻 |
-|---|---|---|
-| `IDLE_SKIP` | `120` | 입력이 이 초만큼 없었으면 선택지 창을 띄우지 않음 |
-| `AWAY_SEC` | `180` | 선택지 창이 떠 있는 동안 입력이 이 초만큼 없으면 닫음 |
-| `WAIT_SEC` | `1500` | 창이 스스로 닫히는 시간(훅 `timeout`보다 짧게) |
-| `SKIP_FRONT` | 비어 있음 | 이 프로그램이 맨 앞이면 거기서 바로 답하므로 창을 띄우지 않음. 예: `{"windowsterminal.exe", "code.exe"}` |
-| `FOCUS_APP` | 비어 있음 | **앱에서 답할게요**를 누르면 앞으로 가져올 프로그램(프로세스 이름, `.exe` 빼고). 예: `"WindowsTerminal"` |
-| `SKIP_CWD` | 비어 있음 | 작업 폴더 경로에 이 글자가 들어 있으면 띄우지 않음(예약 작업처럼 사람이 없는 곳) |
-| `ATTACH_DIR` | `~/.claude/ask_popup_attachments` | 붙여 넣은 사진을 저장할 폴더 |
+- Headless automated tests: hook input and output, saving and rejecting settings, installing and removing hooks while keeping other hooks, duplicate and concurrent popups, closing when answered elsewhere, WebView2 loading and the Windows Forms fallback, and 22 Korean and English sample sentences for question detection. Run them with `python -m unittest discover -s ask-popup -v`.
+- On a real desktop (Windows 11, three monitors at 175% and 200% scaling): the popup doesn't take focus while you're typing in another app, keyboard input works after you click it, Ctrl+Enter and Esc work, Korean IME composition works, multi-select works, and a long table stays scrollable and usable after dragging the window to another monitor.
+- In Orca, with two Claude Code sessions running at once: an answer picked in the popup and an answer typed first in the original session each reached the right session.
+- Not yet tested end to end: pasting an image from the real clipboard with Ctrl+V and sending it (the paste handler and saving the file were checked separately).
+- The Claude Code version I tested with is 2.1.334.
 
-끄기: 이 폴더에 `ask_popup.off`라는 빈 파일을 만들면 아무 창도 띄우지 않습니다. 기록은 `%TEMP%\claude_ask_popup.log`에 남습니다.
-
----
-
-## English
-
-Claude Code hooks for Windows that pop up a small always-on-top window in the bottom-right corner when Claude asks you something, so a waiting session doesn't go unnoticed. Multiple-choice questions (AskUserQuestion) show the choices plus a free-text box; replies that end in a question are shown with tables and lists, plus an answer box. You can paste images. The "앱에서 답할게요" (answer in the app) button closes the window.
-
-Setup: Python 3.10+, put this folder somewhere, optionally copy the three WebView2 DLLs from the `Microsoft.Web.WebView2` NuGet package into a `wv2` subfolder (otherwise an older Windows Forms window is used), and register the three hooks shown above in `~/.claude/settings.json`. Settings such as `SKIP_FRONT` and `FOCUS_APP` are at the top of `ask_popup.py`. The interface is in Korean.
+To turn it off, create an empty `ask_popup.off` file in this folder; no new popups appear. Logs are in `%TEMP%\claude_ask_popup.log`.

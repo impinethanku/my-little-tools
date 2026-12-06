@@ -1,0 +1,6 @@
+certifi==2026.11.20
+numpy==2.5.5
+onnxruntime==1.32.0
+pillow==13.0.0
+pyinstaller==6.22.3
+pywin32==312
