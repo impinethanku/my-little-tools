@@ -4,8 +4,8 @@
 
 | 폴더 | 도구 | 받는 법 |
 |---|---|---|
-| [letterzine](letterzine) | 레터진: 메일로 오는 웹진을 회차별 책장으로 모아 읽는 안드로이드 앱 | [Releases](https://github.com/forpoine/my-little-tools/releases)의 APK |
-| [clipnukki](clipnukki) | 클립보드 누끼: 복사한 이미지의 배경을 지워 다시 클립보드에 넣는 윈도우 트레이 도구 | [Releases](https://github.com/forpoine/my-little-tools/releases)의 `ClipNukki.exe` |
+| [letterzine](letterzine) | 레터진: 메일로 오는 웹진을 회차별 책장으로 모아 읽는 안드로이드 앱 | [Releases](https://github.com/impinethanku/my-little-tools/releases)의 APK |
+| [clipnukki](clipnukki) | 클립보드 누끼: 복사한 이미지의 배경을 지워 다시 클립보드에 넣는 윈도우 트레이 도구 | [Releases](https://github.com/impinethanku/my-little-tools/releases)의 `ClipNukki.exe` |
 | [ask-popup](ask-popup) | 질문 창: Claude Code가 질문하면 화면 오른쪽 아래에 창을 띄워 답을 받는 훅 | 폴더 파일 |
 | [video-under-20mb](video-under-20mb) | 영상을 20MB 아래로 줄이는 배치 파일(FFmpeg 필요) | 폴더 파일 |
 | [review-agents](review-agents) | Claude Code 검토 에이전트(서브에이전트) 예시 | 폴더 파일 |

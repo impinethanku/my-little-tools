@@ -7,7 +7,7 @@
 
 ## 내려받기
 
-[Releases](https://github.com/forpoine/my-little-tools/releases/latest)에서 `ClipNukki.exe`를 받아 실행하세요. 설치 과정은 없습니다.
+[Releases](https://github.com/impinethanku/my-little-tools/releases/latest)에서 `ClipNukki.exe`를 받아 실행하세요. 설치 과정은 없습니다.
 
 처음 실행하면 "Windows의 PC 보호" 창이 뜰 수 있습니다. 코드 서명을 하지 않은 프로그램이라서 그렇습니다.
 1. 창에서 **추가 정보**를 누릅니다.
@@ -50,7 +50,7 @@ Copy an image, double-click the tray icon, then paste.
 
 ### Download
 
-Get `ClipNukki.exe` from [Releases](https://github.com/forpoine/my-little-tools/releases/latest) and run it. No installation needed.
+Get `ClipNukki.exe` from [Releases](https://github.com/impinethanku/my-little-tools/releases/latest) and run it. No installation needed.
 
 Windows may show a "Windows protected your PC" screen because the app isn't code-signed. Click **More info**, then **Run anyway**.
 
