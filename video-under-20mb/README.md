@@ -13,7 +13,9 @@ When you run it, it finds only the videos modified in the last hour in the Medal
 | `compress_recent.bat` | Videos modified within the last hour in your Medal edits folder (default `C:\Medal\Edits`) |
 | `compress.bat` | Videos you put in the `originals` folder next to the batch file |
 
-Double-click either one, or drag video files or a folder onto it. Both run the same engine (`compress.ps1`) and share one settings file, `compress.settings.json`. Results go next to the batch file by default, named like `originalname.under20mb.mp4`; if you change the target size, the name changes with it.
+Double-click either one, or drag video files or a folder onto it. Both run the same engine (`compress.ps1`) and share one settings file, `compress.settings.json`. Results go next to the batch file by default. In Recent mode the name looks like `clip.under20mb.mp4`; in Manual mode the original extension stays in it, like `clip.mp4.under20mb.mp4`. If you change the target size, the name changes with it.
+
+Dropped files and folders (only the files directly inside a folder) are processed instead of the input folder. In Recent mode the one-hour filter still applies to them.
 
 ## Install FFmpeg first
 
@@ -43,7 +45,7 @@ Without a settings file the defaults apply. To change values, run `compress.bat 
 | `Recent.WithinHours` | How many hours back to look (default 1) |
 | `Manual.OriginalAction`, `Recent.OriginalAction` | What to do with an original once it is compressed: `Keep` (leave it, the default) or `Recycle` (send it to the Recycle Bin) |
 
-`-SettingsPath` points at a different settings file. The settings file can hold personal paths, so it is listed in `.gitignore`.
+`-SettingsPath` points at a different settings file. `-HomeDir` changes the folder that relative paths and the default `compress.settings.json` are resolved from; it defaults to the folder `compress.ps1` is in. This lets you keep the engine in one place and run it from your own batch files in another folder, each with its own settings, by passing `-HomeDir` (the example settings file is still read from next to `compress.ps1`). The settings file can hold personal paths, so it is listed in `.gitignore`.
 
 ## What it does
 
@@ -55,10 +57,11 @@ Without a settings file the defaults apply. To change values, run `compress.bat 
 
 Input extensions: mp4, mov, mkv, avi, webm, m4v, mts, m2ts. Subfolders are not searched.
 
-- If you re-edit the same video in Medal, it produces a new result. Earlier results are never overwritten; a number such as `.2` or `.3` is added. A record of what was processed (source path, size, modified time, hash) is kept in `.video-under-size` in the output folder and contains local paths.
+- Running the same unchanged video again does nothing: it is reported as already processed. If you re-edit it in Medal, or a different video ends up with the same output name (for example a `.mov` and an `.mp4` with the same name in Recent mode), it produces a new result. Earlier results are never overwritten; a number such as `.2` or `.3` is added. A record of what was processed (source path, size, modified time, hash) is kept in `.video-under-size` in the output folder and contains local paths.
 - With a small target or a long video, the bitrate may be too low: it lowers audio and video quality and warns you. If four attempts are not enough, it tells you to use a larger target or a shorter clip and stops.
 - A file another program is using, or one that changes during encoding, is not processed; just run it again. Only one run processes files at a time.
+- If compression fails, or the result does not play back, the original is left alone and nothing is published, whatever `OriginalAction` says.
 
 ## What I've checked
 
-Windows 11, Windows PowerShell 5.1 and the Gyan FFmpeg 2026-02-09 build, with synthetic videos (mp4 and mov).
+Windows 11, Windows PowerShell 5.1 and the Gyan FFmpeg 2026-02-09 build, with synthetic videos (mp4 and mov) and temporary folders. That covered the default run, re-editing the same file, same-name outputs, failing on an impossibly small target, a broken result, and `Recycle` in Recent mode. I have not run it against a real Medal folder, and other Windows or FFmpeg versions are untested.

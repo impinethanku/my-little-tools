@@ -9,7 +9,7 @@ An Android app that shelves the newsletters in your Gmail as one book per newsle
 The app's interface is in Korean only.
 
 - **Shelf**: one text-cover book per newsletter, in cover or list view, with All, Unread and Saved tabs.
-- **Issues**: split by the number in the subject (`#12`, `12호`, `Vol.12`, `EP12`, `12화`). Without a number, the date received becomes the issue name. Mails whose subject starts with `(광고)` or `[광고]` ("advertisement") are not hidden, just labeled.
+- **Issues**: split by the number in the subject (`#12`, `12호`, `Vol.12`, `EP12`, `12화`). Without a number, the date received becomes the issue name. Mails are told apart by their Message-ID (or by UID in older saved lists), so two issues that share a subject and arrive in the same minute are both kept. Mails whose subject starts with `(광고)` or `[광고]` ("advertisement") are not hidden, just labeled.
 - **Reading**: the mail is shown as sent (only scripts inside the mail are stripped, for safety). The app remembers where you stopped and puts a "continue reading" entry at the top of the shelf.
 - **Saving**: long-press a sentence to select it and save it to the Saved tab.
 - Unsubscribe from a newsletter, or share a subscription link with a friend.
@@ -17,12 +17,16 @@ The app's interface is in Korean only.
 
 ## Install
 
-Android 10 or later. Download the APK from [Releases](https://github.com/impinethanku/my-little-tools/releases). Because it comes from outside the Play Store, two things need to be allowed before installing:
+Android 10 or later. The current version is 0.1.2 (version code 3). Download the APK from [Releases](https://github.com/impinethanku/my-little-tools/releases). Because it comes from outside the Play Store, two things need to be allowed before installing:
 
 1. **Install unknown apps**: when you tap install in the app that opened the APK (Chrome or My Files), it sends you to settings. Turn on **Allow from this source**, go back and install.
 2. **Galaxy Auto Blocker**: with Auto Blocker on, Galaxy phones refuse apps from outside the Play Store. Turn it off under **Settings → Security and privacy → Auto Blocker** while installing. You can turn it back on afterwards; the app keeps working.
 
 If Play Protect warns you, tap **More details → Install anyway**.
+
+### Updating
+
+Install the new APK over the old one without uninstalling. Every release is signed with the same key, so Android treats it as an update and keeps your account, mail list, saved sentences and reading positions. Cached mail bodies are stored in a new format from 0.1.2, so the ones from older versions are cleared and fetched again when you open them. Installing an older version over a newer one is refused, and uninstalling first deletes everything the app stored on the phone. Because of the backup exclusion below, that data cannot be restored from a Google backup either. I tried the update path from 0.1 to 0.1.1 and 0.1.2 on an emulator; I did not test it on other phones.
 
 ## Connect Gmail
 
@@ -37,6 +41,6 @@ Letterzine reads mail over IMAP. It needs a 16-character **app password**, not y
 
 - The app password is encrypted with a key in the phone's Keystore. The mail list, cached bodies, saved sentences and reading positions also stay on the phone. There is no server of mine; mail is fetched read-only from Gmail (imap.gmail.com). The app does not change Gmail's read flags; read state is kept inside the app only.
 - Images inside a newsletter are loaded from the sender's server, so the sender may learn that you opened it.
-- Tapping "unsubscribe" sends a request to that newsletter's unsubscribe address. Where one-click unsubscribe is supported the app sends it directly; otherwise it hands you to your browser or mail app.
+- Tapping "unsubscribe" sends a request to that newsletter's unsubscribe address. Where one-click unsubscribe is supported the app sends it directly and counts it as done only when the sender answers with a 2xx success; any other answer (including redirects) is shown as not confirmed, and you can unsubscribe from the link inside the mail instead. Otherwise it hands you to your browser or mail app.
 - You can delete the app password at any time on the same Google account page, and deleting the account in the app's settings also removes the password stored on the phone.
-- The app does not disable Android's automatic backup. If you have it on, the mail list and saved sentences may be included in your Google backup (I haven't checked on a real device whether they are).
+- From version 0.1.1, app data (mail list, cached bodies, saved sentences, reading positions, the encrypted app password) is excluded from both Google cloud backup and device-to-device transfer. The manifest sets `allowBackup="false"` plus backup rules for Android 11 and lower (`fullBackupContent`) and Android 12 and higher (`dataExtractionRules`, both cloud backup and device transfer). On an emulator, the system's backup request for 0.1 ran and for 0.1.1 was refused with "Backup is not allowed". I have not tried a real device-to-device transfer or a Google backup restore. On a new phone you reconnect your Gmail account, because the encrypted password cannot be used on another phone anyway. If a backup was already made while you used 0.1, you can delete it under backup management in your Google account.

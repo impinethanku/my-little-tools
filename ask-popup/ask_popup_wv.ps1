@@ -145,13 +145,16 @@ public class W32 {
   }
 }
 "@
-try { [void][W32]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { [void][W32]::SetProcessDPIAware() }
-[System.Windows.Forms.Application]::EnableVisualStyles()
-
 $spec = [IO.File]::ReadAllText($SpecPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
 $L = $spec.labels
 $test = $spec._test
+# Test only: scale renders the window as on a display at that scale (the process stays at 96 DPI and the page is zoomed).
+if (-not ($test -and $test.scale)) {
+  try { [void][W32]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { [void][W32]::SetProcessDPIAware() }
+}
+[System.Windows.Forms.Application]::EnableVisualStyles()
 $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $S = $g.DpiX / 96.0; $g.Dispose()
+if ($test -and $test.scale) { $S = [double]$test.scale }
 function px([double]$n) { [int]($n * $S) }
 $BG = [System.Drawing.Color]::FromArgb(28, 28, 30)
 
@@ -162,14 +165,16 @@ $form.BackColor = $BG
 $form.ShowInTaskbar = -not $test
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
-$form.Size = New-Object System.Drawing.Size((px 600), (px 360))
+$SET = $spec.mode -eq "settings"
+$form.Size = New-Object System.Drawing.Size((px $(if ($SET) { 640 } else { 600 })), (px 360))
 $form.Location = New-Object System.Drawing.Point(-20000, -20000)   # 크기가 정해지면 제자리로 옮긴다
 
 $wv = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $wv.Dock = [System.Windows.Forms.DockStyle]::Fill
 $wv.DefaultBackgroundColor = $BG
 $cp = New-Object Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties
-$cp.UserDataFolder = Join-Path $env:TEMP "claude_ask_wv2"
+# 설정 창은 질문 팝업과 다른 프로필을 써서, 설정 창 쪽 브라우저 문제가 열린 질문 팝업까지 닫지 않게 한다
+$cp.UserDataFolder = Join-Path $env:TEMP $(if ($SET) { "claude_ask_wv2_settings" } else { "claude_ask_wv2" })
 $wv.CreationProperties = $cp
 $form.Controls.Add($wv)
 
@@ -202,10 +207,20 @@ function Open-Target([string]$t) {
 function Place([int]$h) {
   $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
   $maxH = [int]($wa.Height * 0.85)
+  if ($test -and $test.workh) { $maxH = [int]([double]$test.workh * 0.85) }
   if ($h -gt $maxH) { $h = $maxH }
   if ($h -lt (px 160)) { $h = px 160 }
   $form.Height = $h
   if ($test) { $form.Location = New-Object System.Drawing.Point(-20000, -20000); return }
+  if ($SET) {
+    # 설정 창은 사용자가 직접 연 창이라 가운데에 띄우고 바로 키보드를 받는다
+    if (-not $script:placed) {
+      $script:placed = $true
+      $form.Location = New-Object System.Drawing.Point(($wa.Left + [int](($wa.Width - $form.Width) / 2)), ($wa.Top + [int](($wa.Height - $form.Height) / 2)))
+      Focus-Page "open"
+    }
+    return
+  }
   $form.Location = New-Object System.Drawing.Point(($wa.Right - $form.Width - (px 16)), ($wa.Bottom - $form.Height - (px 16)))
   if (-not $script:placed) {
     $script:placed = $true
@@ -343,6 +358,7 @@ $wv.add_CoreWebView2InitializationCompleted({
   try {
     if (-not $e.IsSuccess) { Log "init failed: $($e.InitializationException.Message)"; $script:failed = $true; $form.Close(); return }
     $c = $wv.CoreWebView2
+    if ($test -and $test.scale) { $wv.ZoomFactor = $S }
     $c.Settings.AreDevToolsEnabled = $false
     $c.Settings.IsZoomControlEnabled = $false
     $c.Settings.IsStatusBarEnabled = $false
@@ -359,6 +375,30 @@ $wv.add_CoreWebView2InitializationCompleted({
           "drag" { Focus-Page "drag"; [W32]::Drag($form.Handle) }
           "focus" { Focus-Page "click" }
           "open" { Open-Target ([string]$msg.target) }
+          "browse" {
+            $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+            $dlg.ShowNewFolderButton = $true
+            try { $start = [Environment]::ExpandEnvironmentVariables(([string]$msg.path) -replace '^~', $HOME); if (Test-Path -LiteralPath $start -PathType Container) { $dlg.SelectedPath = (Resolve-Path -LiteralPath $start).Path } } catch {}
+            if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
+              $wv.CoreWebView2.PostWebMessageAsString((@{ type = "folder"; field = [string]$msg.field; path = $dlg.SelectedPath } | ConvertTo-Json -Compress))
+            }
+            $dlg.Dispose()
+          }
+          "pickexe" {
+            $dlg = New-Object System.Windows.Forms.OpenFileDialog
+            $dlg.Filter = "exe|*.exe"
+            $dlg.InitialDirectory = $env:ProgramFiles
+            if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
+              $wv.CoreWebView2.PostWebMessageAsString((@{ type = "exe"; field = [string]$msg.field; path = $dlg.FileName } | ConvertTo-Json -Compress))
+            }
+            $dlg.Dispose()
+          }
+          "settings" {
+            $script:result = @{ settings = [string]$msg.action; values = $msg.values }
+            $script:why = "settings-" + [string]$msg.action
+            if ($test -and $test.shot -and -not $script:shotDone) { $script:shotDone = $true; Capture-Then $test.shot { $form.Close() } }
+            else { $form.Close() }
+          }
           "close" { $script:why = "close"; $form.Close() }
           "skip" {
             $script:why = "skip-button"

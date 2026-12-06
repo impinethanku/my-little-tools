@@ -15,6 +15,7 @@ public class QuietForm : Form {
   [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr h, uint m, uint a, IntPtr p);
   public event EventHandler<DropArgs> FilesDropped;
   bool quiet = true;
+  public void Wake() { if (!quiet) return; quiet = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000000); }
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     // 관리자 권한 창에도 일반 탐색기에서 끌어다 놓을 수 있게 WM_DROPFILES를 허용한다
@@ -80,7 +81,11 @@ public class W32 {
   }
 }
 "@
-try { [void][W32]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { [void][W32]::SetProcessDPIAware() }
+$preSpec = [IO.File]::ReadAllText($SpecPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+# Test only: scale 1 keeps the process at 96 DPI so the window is laid out as on a 100% display.
+if (-not ($preSpec._test -and $preSpec._test.scale)) {
+  try { [void][W32]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { [void][W32]::SetProcessDPIAware() }
+}
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $LOG = Join-Path $env:TEMP "claude_ask_popup.log"
@@ -93,6 +98,7 @@ function Log($m) { try { Add-Content -Path $LOG -Encoding UTF8 -Value ("{0:HH:mm
 
 $spec = [IO.File]::ReadAllText($SpecPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
 $L = $spec.labels
+$SET = $spec.mode -eq "settings"
 
 $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
 $S = $g.DpiX / 96.0
@@ -280,7 +286,7 @@ function New-AttPath([string]$ext) {
 }
 function Add-Files($files) {
   $n = 0
-  if ($spec.editing) { return }
+  if ($SET) { return }
   foreach ($f in $files) {
     $ext = [IO.Path]::GetExtension($f).ToLower()
     if (-not ($IMGEXT -contains $ext) -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
@@ -289,7 +295,7 @@ function Add-Files($files) {
   $n
 }
 function Add-FromClipboard {
-  if ($spec.editing) { return $false }
+  if ($SET) { return $false }
   # Ctrl+V: 클립보드 그림이나 복사한 그림 파일을 붙인다. 붙였으면 $true
   try {
     if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
@@ -321,7 +327,295 @@ $script:result = $null
 $collect = $null
 $firstInput = $null
 
-if ($spec.mode -eq "questions") {
+function New-Btn($text, $back, $fore) {
+  $b = New-Object System.Windows.Forms.Button
+  $b.Text = $text
+  $b.Font = $fBody
+  $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+  $b.FlatAppearance.BorderSize = 0
+  $b.BackColor = $back
+  $b.ForeColor = $fore
+  $b.AutoSize = $true
+  $b.Padding = New-Object System.Windows.Forms.Padding((px 10), (px 3), (px 10), (px 3))
+  $b
+}
+if ($SET) {
+  # 설정 창(WebView2를 못 쓸 때). 칸, 문구, 순서, 검사는 ask_ui.html 설정 화면과 같고 모양만 Windows Forms다.
+  $F = $spec.form; $T = $F.text; $V = $F.values; $H = $F.hooks
+  $ERR = [System.Drawing.Color]::FromArgb(255, 138, 128)
+  $OK = [System.Drawing.Color]::FromArgb(123, 216, 143)
+  $BADBG = [System.Drawing.Color]::FromArgb(70, 40, 40)
+  $BTN2 = [System.Drawing.Color]::FromArgb(51, 51, 51)
+  $script:fields = [ordered]@{}; $script:errs = @{}; $script:P = $main
+  $NUMS = @("WAIT_SEC", "IDLE_SKIP", "AWAY_SEC"); $SW = @{ IDLE_SKIP = 1; AWAY_SEC = 1 }
+  function Add-C($c) { $script:P.Controls.Add($c); $c }
+  function Add-Section($text) { [void](Add-C (New-Label $text $fHead $ACC 0 (px 16))) }
+  function Add-Help($key, $indent = 0) { if ($T.($key + "_help")) { [void](Add-C (New-Label $T.($key + "_help") $fSmall $SUB $indent)) } }
+  function Add-Error($key) {
+    $e = New-Label ([string]$F.errors.$key) $fSmall $ERR
+    $e.Visible = [bool]$F.errors.$key
+    [void](Add-C $e); $script:errs[$key] = $e
+  }
+  function New-Row($indent = 0) {
+    $r = New-Object System.Windows.Forms.FlowLayoutPanel
+    $r.AutoSize = $true; $r.WrapContents = $false
+    $r.Margin = New-Object System.Windows.Forms.Padding($indent, (px 4), 0, (px 2))
+    $r
+  }
+  function New-Combo($items, $width) {
+    $c = New-Object System.Windows.Forms.ComboBox
+    $c.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+    $c.Font = $fBody; $c.BackColor = $BOXBG; $c.ForeColor = $FG; $c.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    foreach ($i in $items) { [void]$c.Items.Add([string]$i) }
+    if ($width) { $c.Width = $width }
+    $c
+  }
+  function Add-Field($key, $kind) {
+    [void](Add-C (New-Label $T.$key $fBody $FG 0 (px 6)))
+    $b = New-Box ($kind -eq "list") 3
+    $b.Text = ([string]$V.$key) -replace "`r?`n", "`r`n"
+    if ($F.errors.$key) { $b.BackColor = $BADBG }
+    [void](Add-C $b)
+    $script:fields[$key] = $b
+    $b
+  }
+  function Add-AppPicker($key) {
+    $r = New-Row
+    $apps = @($F.apps)
+    $c = New-Combo (@($(if ($apps.Count) { $T.pick_running } else { $T.pick_none })) + $apps) ($W - (px 150))
+    $c.SelectedIndex = 0; $c.Enabled = $apps.Count -gt 0; $c.Tag = $key
+    $c.Add_SelectionChangeCommitted({ param($cx, $e) try { if ($cx.SelectedIndex -gt 0) { Put-App ([string]$cx.Tag) ([string]$cx.SelectedItem) }; $cx.SelectedIndex = 0 } catch { Log "pick error: $_" } })
+    $r.Controls.Add($c)
+    $b = New-Btn $T.pick_exe $BTN2 $FG; $b.Tag = $key
+    $b.Add_Click({ param($bx, $e) try {
+      $dlg = New-Object System.Windows.Forms.OpenFileDialog
+      $dlg.Filter = "exe|*.exe"; $dlg.InitialDirectory = $env:ProgramFiles
+      if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { Put-App ([string]$bx.Tag) $dlg.FileName }
+      $dlg.Dispose()
+    } catch { Log "pick exe error: $_" } })
+    $r.Controls.Add($b)
+    [void](Add-C $r)
+  }
+  function App-Name([string]$p) { (($p.Trim().Trim('"') -split '[\\/]')[-1]) -replace '(?i)\.exe$', '' }
+  function Put-App([string]$key, [string]$name) {
+    $name = App-Name $name; if (-not $name) { return }
+    $box = $script:fields[$key]
+    if ($box.Multiline) {
+      $lines = @($box.Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+      if (-not ($lines | Where-Object { (App-Name $_) -eq $name })) { $lines += "$name.exe" }
+      $box.Text = $lines -join "`r`n"
+    } else { $box.Text = $name }
+  }
+  function Add-Time($key) {
+    # 웹 화면과 같은 한 문장: [켜기] 앞말 [숫자][단위] 뒷말
+    $parts = ([string]$T.($key + "_line")) -split '\{time\}', 2
+    $r = New-Row; $r.WrapContents = $true; $r.MaximumSize = New-Object System.Drawing.Size($W, 0)
+    $r.Margin = New-Object System.Windows.Forms.Padding(0, (px 6), 0, (px 2))
+    if ($SW[$key]) {
+      $c = New-Object System.Windows.Forms.CheckBox
+      $c.Text = $parts[0].Trim(); $c.Font = $fBody; $c.ForeColor = $FG; $c.AutoSize = $true; $c.Checked = [bool]$V.($key + "_on")
+      $c.Margin = New-Object System.Windows.Forms.Padding(0, (px 4), (px 4), 0)
+      $r.Controls.Add($c); $script:fields[$key + "_on"] = $c
+    } else {
+      $lab = New-Label $parts[0].Trim() $fBody $FG; $lab.Margin = New-Object System.Windows.Forms.Padding(0, (px 6), (px 4), 0); $r.Controls.Add($lab)
+    }
+    $n = New-Box $false 1; $n.Width = px 56; $n.Text = [string]$V.$key
+    if ($F.errors.$key) { $n.BackColor = $BADBG }
+    $u = New-Combo @($T.unit_s, $T.unit_m) (px 60); $u.SelectedIndex = [int]($V.($key + "_unit") -eq "m")
+    $after = New-Label $parts[1].Trim() $fBody $FG; $after.Margin = New-Object System.Windows.Forms.Padding((px 4), (px 6), 0, 0)
+    $r.Controls.Add($n); $r.Controls.Add($u); $r.Controls.Add($after); [void](Add-C $r)
+    $script:fields[$key] = $n; $script:fields[$key + "_unit"] = $u
+    Add-Error $key
+    if ($SW[$key]) {
+      $sync = { param($cx, $e) $k = [string]$cx.Tag; $on = $script:fields[$k + "_on"].Checked; $script:fields[$k].Enabled = $on; $script:fields[$k + "_unit"].Enabled = $on }
+      $c.Tag = $key; $c.Add_CheckedChanged($sync); & $sync $c $null
+    }
+  }
+  function Add-Check($key) {
+    $c = New-Object System.Windows.Forms.CheckBox
+    $c.Text = $T.$key; $c.Font = $fBody; $c.ForeColor = $FG; $c.AutoSize = $true
+    $c.Checked = [bool]$V.$key
+    $c.Margin = New-Object System.Windows.Forms.Padding(0, (px 8), 0, 0)
+    [void](Add-C $c); Add-Help $key (px 20)
+    $script:fields[$key] = $c
+  }
+  function Get-Values {
+    $o = [ordered]@{}
+    foreach ($k in $script:fields.Keys) {
+      $c = $script:fields[$k]
+      if ($c -is [System.Windows.Forms.CheckBox]) { $o[$k] = $c.Checked }
+      elseif ($k -like "*_unit") { $o[$k] = $(if ($c.SelectedIndex -eq 1) { "m" } else { "s" }) }
+      elseif ($k -eq "LANGUAGE") { $o[$k] = [string]@($F.languages)[[Math]::Max(0, $c.SelectedIndex)].value }
+      else { $o[$k] = $c.Text -replace "`r`n", "`n" }
+    }
+    $o["_adv"] = $script:advToggle.Checked
+    $o
+  }
+  function Mark($key, $msg) {
+    $c = $script:fields[$key]; $c.BackColor = $BADBG
+    $e = $script:errs[$key]; if ($e) { $e.Text = $msg; $e.Visible = $true }
+    if ($key -eq "ATTACH_DIR") { $script:advToggle.Checked = $true }
+    $c
+  }
+  # 여기서 검사할 수 있는 값은 저장 전에 그 칸으로 옮겨 바로 고치게 한다. Python 쪽에서 한 번 더 검사한다.
+  function Test-Values {
+    $o = Get-Values; $first = $null
+    foreach ($k in $NUMS) {
+      if ($SW[$k] -and -not $o[$k + "_on"]) { continue }
+      $num = ([string]$o[$k]).Trim(); $secs = -1
+      if ($num -match '^\d{1,5}$') { $secs = [int]$num * $(if ($o[$k + "_unit"] -eq "m") { 60 } else { 1 }) }
+      if ($secs -lt 1 -or $secs -gt 1500) { $m = Mark $k $T.err_time; if (-not $first) { $first = $m } }
+    }
+    $d = ([string]$o.ATTACH_DIR).Trim()
+    if (-not $d) { $m = Mark "ATTACH_DIR" $T.err_dir_empty; if (-not $first) { $first = $m } }
+    elseif ($d -match '[<>"|?*]' -or ($d.Length -gt 2 -and $d.Substring(2).Contains(":"))) { $m = Mark "ATTACH_DIR" $T.err_dir_chars; if (-not $first) { $first = $m } }
+    $badApp = @(([string]$o.SKIP_FRONT) -split "`r?`n" | Where-Object { (App-Name $_) -match '[<>"|?*]' })[0]
+    if ($badApp) { $m = Mark "SKIP_FRONT" ($T.err_app -replace '\{item\}', $badApp.Trim()); if (-not $first) { $first = $m } }
+    $fa = App-Name ([string]$o.FOCUS_APP)
+    if ($fa -match '[<>"|?*:]') { $m = Mark "FOCUS_APP" ($T.err_app -replace '\{item\}', $fa); if (-not $first) { $first = $m } }
+    # Every bad field is marked; the cursor goes to the first one in window order.
+    $first = @($script:fields.Values | Where-Object { $_ -is [System.Windows.Forms.TextBox] -and $_.BackColor -eq $BADBG })[0]
+    if ($first) {
+      & $script:relayout
+      $ek = @($script:fields.Keys | Where-Object { $script:fields[$_] -eq $first })[0]
+      if ($script:errs[$ek]) { $scroll.ScrollControlIntoView($script:errs[$ek]) }   # 칸 아래 오류 문구까지 보이게
+      $scroll.ScrollControlIntoView($first); $form.ActiveControl = $first; $first.SelectAll(); return $false
+    }
+    $true
+  }
+  function New-Action($name, $label, $primary, $where) {
+    if ($primary) { $b = New-Btn $label $ACC ([System.Drawing.Color]::FromArgb(17, 17, 17)) } else { $b = New-Btn $label $BTN2 $FG }
+    $b.Tag = "$name|$where"
+    $b.Add_Click({ param($bx, $e) try {
+      $p = ([string]$bx.Tag).Split("|"); $v = Get-Values; $v["_from"] = $p[1]
+      $script:result = @{ settings = $p[0]; values = $v }; $form.Close()
+    } catch { Log "settings action error: $_" } })
+    $b
+  }
+  function Add-Notice {
+    [void](Add-C (New-Label ([string]$F.notice.text) $fBody $(if ($F.notice.kind -eq "error") { $ERR } else { $OK }) 0 (px 4)))
+    if ($F.notice.detail) { [void](Add-C (New-Label ([string]$F.notice.detail) $fSmall $SUB)) }
+  }
+
+  if ($F.notice -and $F.notice.text -and $V._from -ne "adv") { Add-Notice }
+  $mark = [char]0x25CF
+  [void](Add-C (New-Label ("$mark " + [string]$H.title) $fBold $(if ($H.level -eq "all") { $OK } elseif ($H.level -eq "partial" -or $H.level -eq "other") { $ACC } else { $ERR }) 0 (px 4)))
+  if ($H.help) { [void](Add-C (New-Label ([string]$H.help) $fSmall $SUB)) }
+  [void](Add-C (New-Label ("{0}: {1}" -f $T.call_label, $H.live) $fSmall $(if ($H.live_ok) { $OK } else { $SUB })))
+  $acts = New-Object System.Windows.Forms.FlowLayoutPanel
+  $acts.AutoSize = $true; $acts.WrapContents = $true; $acts.MaximumSize = New-Object System.Drawing.Size($W, 0)
+  $acts.Margin = New-Object System.Windows.Forms.Padding(0, (px 6), 0, (px 2))
+  if ($H.primary) { $acts.Controls.Add((New-Action "install" ([string]$H.primary) $true "top")) }
+  $acts.Controls.Add((New-Action "test" $T.preview (-not $H.primary) "top"))
+  [void](Add-C $acts)
+  [void](Add-C (New-Label $T.preview_help $fSmall $SUB))
+
+  Add-Section $T.sec_app
+  $firstInput = Add-Field "FOCUS_APP" "line"; Add-AppPicker "FOCUS_APP"; Add-Help "FOCUS_APP"; Add-Error "FOCUS_APP"
+  Add-Section $T.sec_skip
+  [void](Add-Field "SKIP_FRONT" "list"); Add-AppPicker "SKIP_FRONT"; Add-Help "SKIP_FRONT"; Add-Error "SKIP_FRONT"
+  [void](Add-Field "SKIP_CWD" "list")
+  $addDir = New-Btn $T.add_folder $BTN2 $FG
+  $addDir.Add_Click({ try {
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
+      $box = $script:fields["SKIP_CWD"]; $lines = @($box.Text -split "`r?`n" | Where-Object { $_.Trim() })
+      if ($lines -notcontains $dlg.SelectedPath) { $lines += $dlg.SelectedPath }
+      $box.Text = $lines -join "`r`n"
+    }
+    $dlg.Dispose()
+  } catch { Log "folder error: $_" } })
+  [void](Add-C $addDir); Add-Help "SKIP_CWD"; Add-Error "SKIP_CWD"
+  Add-Time "IDLE_SKIP"
+  Add-Section $T.sec_time
+  Add-Time "WAIT_SEC"
+  Add-Time "AWAY_SEC"
+  Add-Section $T.sec_general
+  [void](Add-C (New-Label $T.LANGUAGE $fBody $FG 0 (px 6)))
+  $langs = @($F.languages)
+  $lang = New-Combo @($langs | ForEach-Object { $_.label }) (px 140)
+  $lang.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($langs | ForEach-Object { $_.value }), [string]$V.LANGUAGE))
+  [void](Add-C $lang); $script:fields["LANGUAGE"] = $lang
+  Add-Check "OFF"
+
+  $script:advToggle = New-Object System.Windows.Forms.CheckBox
+  $script:advToggle.Text = "{0}  ({1})" -f $T.advanced, $T.advanced_help
+  $script:advToggle.Font = $fHead; $script:advToggle.ForeColor = $ACC; $script:advToggle.AutoSize = $true
+  $script:advToggle.Margin = New-Object System.Windows.Forms.Padding(0, (px 18), 0, (px 4))
+  [void](Add-C $script:advToggle)
+  $adv = New-Object System.Windows.Forms.FlowLayoutPanel
+  $adv.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown; $adv.WrapContents = $false
+  $adv.AutoSize = $true; $adv.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+  $adv.Margin = New-Object System.Windows.Forms.Padding(0)
+  [void](Add-C $adv); $script:P = $adv
+  if ($F.notice -and $F.notice.text -and $V._from -eq "adv") { Add-Notice }
+  [void](Add-C (New-Label $T.adv_hooks $fBody $FG 0 (px 4)))
+  [void](Add-C (New-Label ([string]$H.count_line) $fSmall $SUB))
+  if ($H.error) { [void](Add-C (New-Label ([string]$H.error) $fSmall $ERR)) }
+  if (@($H.others).Count) { [void](Add-C (New-Label ($T.hooks_others + ": " + (@($H.others) -join ", ")) $fSmall $SUB)) }
+  [void](Add-C (New-Label ("{0}: {1}" -f $T.hooks_file, $H.settings) $fSmall $SUB))
+  [void](Add-C (New-Label ([string]$F.webview) $fSmall $SUB))
+  $ha = New-Object System.Windows.Forms.FlowLayoutPanel
+  $ha.AutoSize = $true; $ha.Margin = New-Object System.Windows.Forms.Padding(0, (px 6), 0, (px 2))
+  if ($H.secondary) { $ha.Controls.Add((New-Action "install" ([string]$H.secondary) $false "adv")) }
+  $un = New-Action "uninstall" $T.uninstall $false "adv"; $un.Enabled = [int]$H.count -gt 0; $ha.Controls.Add($un)
+  [void](Add-C $ha)
+  [void](Add-C (New-Label $T.hooks_note $fSmall $SUB))
+  $ad = Add-Field "ATTACH_DIR" "line"
+  $ad.Width = $W - (px 110)
+  $browse = New-Btn $T.browse $BTN2 $FG
+  $browse.Add_Click({
+    try {
+      $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+      $dlg.ShowNewFolderButton = $true
+      if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { $script:fields["ATTACH_DIR"].Text = $dlg.SelectedPath }
+      $dlg.Dispose()
+    } catch { Log "browse error: $_" }
+  })
+  [void](Add-C $browse)
+  [void](Add-C (New-Label ("{0}: {1}" -f $T.resolved, $F.resolved) $fSmall $SUB))
+  Add-Help "ATTACH_DIR"; Add-Error "ATTACH_DIR"
+  Add-Check "BOARD_SYNC"
+  $script:P = $main
+  $script:advToggle.Checked = [bool]$V._adv -or [bool]$F.errors.ATTACH_DIR -or $H.level -eq "error" -or $V._from -eq "adv"
+  $adv.Visible = $script:advToggle.Checked
+  $script:advToggle.Add_CheckedChanged({ try { $adv.Visible = $script:advToggle.Checked; & $script:relayout } catch { Log "adv error: $_" } })
+
+  # 바닥 줄: 저장 상태(바뀐 값 수). 칸을 고칠 때마다 다시 센다.
+  $script:dirtyNote = New-Label "" $fSmall $SUB
+  $script:dirtyNote.MaximumSize = New-Object System.Drawing.Size(($W - (px 230)), 0)
+  $script:dirtyNote.Margin = New-Object System.Windows.Forms.Padding(0, (px 8), (px 10), 0)
+  function Secs($o, $k) {
+    if ($SW[$k] -and -not $o[$k + "_on"]) { return "0" }
+    $txt = ([string]$o[$k]).Trim()
+    if ($txt -notmatch '^\d{1,5}$') { return "typed:" + $txt }
+    [string]([int]$txt * $(if ($o[$k + "_unit"] -eq "m") { 60 } else { 1 }))
+  }
+  function Norm($v) { ((([string]$v) -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join "`n").ToLower() }
+  $script:updateDirty = {
+    try {
+      $o = Get-Values; $sv = $F.saved; $n = 0
+      foreach ($k in "FOCUS_APP", "SKIP_FRONT", "SKIP_CWD", "ATTACH_DIR", "LANGUAGE") { if ((Norm $o[$k]) -ne (Norm $sv.$k)) { $n++ } }
+      foreach ($k in "OFF", "BOARD_SYNC") { if ([bool]$o[$k] -ne [bool]$sv.$k) { $n++ } }
+      foreach ($k in $NUMS) { $so = @{}; foreach ($x in "", "_on", "_unit") { $so[$k + $x] = $sv.($k + $x) }; if ((Secs $o $k) -ne (Secs $so $k)) { $n++ } }
+      $script:dirtyNote.Text = $(if ($n) { $T.unsaved_state -replace '\{count\}', $n } else { $T.saved_state })
+      $script:dirtyNote.ForeColor = $(if ($n) { $ACC } else { $SUB })
+    } catch { Log "dirty error: $_" }
+  }
+  foreach ($c in $script:fields.Values) {
+    if ($c -is [System.Windows.Forms.CheckBox]) { $c.Add_CheckedChanged($script:updateDirty) }
+    elseif ($c -is [System.Windows.Forms.ComboBox]) { $c.Add_SelectedIndexChanged($script:updateDirty) }
+    else { $c.Add_TextChanged({ param($cx, $e)
+      $cx.BackColor = $BOXBG
+      foreach ($k in @($script:fields.Keys)) { if ($script:fields[$k] -eq $cx -and $script:errs[$k]) { $script:errs[$k].Text = ""; $script:errs[$k].Visible = $false } }
+      & $script:updateDirty }) }
+  }
+  & $script:updateDirty
+  # 저장했다가 Python 쪽 검사에서 거절되어 다시 열린 창은 그 칸에서 시작한다
+  foreach ($k in $script:fields.Keys) { if ($F.errors.$k) { $firstInput = $script:fields[$k]; break } }
+  $form.Add_Shown({ try { if ($F.errors) { $scroll.ScrollControlIntoView($firstInput); $form.ActiveControl = $firstInput; $firstInput.SelectAll() } } catch { Log "error focus: $_" } })
+  $collect = { if (Test-Values) { $v = Get-Values; $v["_from"] = ""; @{ settings = "save"; values = $v } } else { $null } }
+} elseif ($spec.mode -eq "questions") {
   $items = @()
   $i = 0
   foreach ($q in $spec.questions) {
@@ -387,9 +681,8 @@ if ($spec.mode -eq "questions") {
     $form.Add_Shown({ try { $show.SelectionStart = $show.Text.Length; $show.ScrollToCaret() } catch { Log "shown error: $_" } })
   }
   $main.Controls.Add($show)
-  $main.Controls.Add((New-Label $(if ($spec.editing) { $L.settings } else { $L.answer }) $fSmall $SUB 0 (px 10)))
-  $box = New-Box $true $(if ($spec.editing) { 12 } else { 5 })
-  if ($spec.editing) { $box.Text = $spec.initial -replace "`r?`n", "`r`n" }
+  $main.Controls.Add((New-Label $L.answer $fSmall $SUB 0 (px 10)))
+  $box = New-Box $true 5
   $main.Controls.Add($box)
   $firstInput = $box
   $collect = {
@@ -404,35 +697,26 @@ $row = New-Object System.Windows.Forms.FlowLayoutPanel
 $row.FlowDirection = [System.Windows.Forms.FlowDirection]::RightToLeft
 $row.Width = $W
 $row.AutoSize = $true
+$row.MinimumSize = New-Object System.Drawing.Size($W, 0)
 $row.Margin = New-Object System.Windows.Forms.Padding(0, (px 14), 0, 0)
-function New-Btn($text, $back, $fore) {
-  $b = New-Object System.Windows.Forms.Button
-  $b.Text = $text
-  $b.Font = $fBody
-  $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-  $b.FlatAppearance.BorderSize = 0
-  $b.BackColor = $back
-  $b.ForeColor = $fore
-  $b.AutoSize = $true
-  $b.Padding = New-Object System.Windows.Forms.Padding((px 10), (px 3), (px 10), (px 3))
-  $b
-}
-$send = New-Btn "$(if ($spec.editing) { $L.save } else { $L.send }) (Ctrl+Enter)" $ACC ([System.Drawing.Color]::FromArgb(17, 17, 17))
-$skip = New-Btn $(if ($spec.editing) { $L.cancel } else { $L.skip }) ([System.Drawing.Color]::FromArgb(51, 51, 51)) $FG
+$send = New-Btn "$(if ($SET) { $L.save } else { $L.send }) (Ctrl+Enter)" $ACC ([System.Drawing.Color]::FromArgb(17, 17, 17))
+$skip = New-Btn $(if ($SET) { $L.cancel } else { $L.skip }) ([System.Drawing.Color]::FromArgb(51, 51, 51)) $FG
 $row.Controls.Add($send)
 $row.Controls.Add($skip)
+if ($SET) { $row.Controls.Add($script:dirtyNote) }
 $outer.Controls.Add($att)
 $outer.Controls.Add($row)
 
 $doSend = {
   try {
     $r = & $collect
-    if ($r) { $script:result = $r; $form.Close() } else { [System.Media.SystemSounds]::Beep.Play() }
+    if ($r) { $script:result = $r; $form.Close() } elseif (-not $SET) { [System.Media.SystemSounds]::Beep.Play() }
   } catch { Log "send error: $_" }
 }
 $send.Add_Click($doSend)
 $skip.Add_Click({
   try {
+    if ($SET) { $script:why = "cancel"; $form.Close(); return }
     $script:why = "skip-button"
     $script:result = @{ skip = $true }
     $form.Hide()
@@ -455,14 +739,16 @@ $script:relayout = {
   $pref = $main.PreferredSize
   $attH = 0
   if ($att.Visible) { $attH = $att.PreferredSize.Height + (px 8) }
-  $maxH = [int]($wa.Height * 0.85) - $row.PreferredSize.Height - $attH - (px 80)
+  $workH = $(if ($spec._test -and $spec._test.workh) { [int]$spec._test.workh } else { $wa.Height })
+  $maxH = [int]($workH * 0.85) - $row.PreferredSize.Height - $attH - (px 80)
   if ($pref.Height -gt $maxH) {
     $scroll.Size = New-Object System.Drawing.Size(($pref.Width + [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth + (px 6)), $maxH)
   } else {
     $scroll.Size = $pref
   }
   $form.PerformLayout()
-  if ($spec._test) { $form.Location = New-Object System.Drawing.Point(-20000, -20000) }   # 시험 창은 화면 밖
+  if ($spec._test -and -not $spec._test.onscreen) { $form.Location = New-Object System.Drawing.Point(-20000, -20000) }   # 시험 창은 화면 밖
+  elseif ($SET) { $form.Location = New-Object System.Drawing.Point(($wa.Left + [int](($wa.Width - $form.Width) / 2)), ($wa.Top + [int](($wa.Height - $form.Height) / 2))) }
   else { $form.Location = New-Object System.Drawing.Point(($wa.Right - $form.Width - (px 16)), ($wa.Bottom - $form.Height - (px 16))) }
 }
 $form.Add_Load({ try { & $script:relayout } catch { Log "load error: $_" } })
@@ -474,6 +760,28 @@ if ($spec._test) {
     param($tm, $e)
     try {
       $tm.Stop()
+      if ($SET -and $spec._test.settings) {
+        foreach ($pr in $spec._test.settings.set.PSObject.Properties) {
+          $c = $script:fields[$pr.Name]
+          if ($c -is [System.Windows.Forms.CheckBox]) { $c.Checked = [bool]$pr.Value }
+          elseif ($c -is [System.Windows.Forms.ComboBox] -and $pr.Name -like "*_unit") { $c.SelectedIndex = [int]([string]$pr.Value -eq "m") }
+          elseif ($c -is [System.Windows.Forms.ComboBox] -and $pr.Name -eq "LANGUAGE") { $c.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($F.languages | ForEach-Object { $_.value }), [string]$pr.Value)) }
+          elseif ($c) { $c.Text = ([string]$pr.Value) -replace "`r?`n", "`r`n" }
+        }
+      }
+      if ($SET -and $spec._test.settings -and $spec._test.settings.action -eq "save_click") { & $doSend; if ($form.Visible) { & $script:relayout } }
+      if ($spec._test.eval) { & ([scriptblock]::Create([string]$spec._test.eval)) }
+      if ($spec._test.shot) {
+        $bmp = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
+        $form.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+        $bmp.Save([string]$spec._test.shot, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+        Log "capture done=True"
+      }
+      if ($script:result) { $form.Close(); return }
+      if ($SET -and $spec._test.settings -and $spec._test.settings.action -and $spec._test.settings.action -ne "save_click") {
+        $script:result = @{ settings = [string]$spec._test.settings.action; values = (Get-Values) }; $form.Close(); return
+      }
+      if ($SET -and $spec._test.shot) { $form.Close(); return }
       if ($spec._test.paste) { Log ("test paste={0}" -f (Add-FromClipboard)) }
       if ($spec._test.answer) { $box.Text = $spec._test.answer }
       if ($spec._test.pick) {
@@ -496,6 +804,7 @@ if ($spec._test) {
 $form.Add_Shown({
   try {
     if ($spec._test) { return }
+    if ($SET) { $form.Wake(); $form.Activate(); if ($firstInput) { $form.ActiveControl = $firstInput }; return }
     # 맨 위에 보이되 포커스는 뺏지 않는다(ShowWithoutActivation + WS_EX_NOACTIVATE). 작업 표시줄 깜빡임으로 알린다.
     [W32]::KeepTop($form.Handle)
     [void][W32]::FlashWindow($form.Handle, $true)

@@ -3,3 +3,4 @@ __pycache__/
 ask-popup/wv2/
 ask-popup/ask_popup.off
 *.log
+ask-popup.lastcall

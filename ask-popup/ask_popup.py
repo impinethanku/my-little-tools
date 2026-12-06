@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 import ask_config
 from popup_session import PopupSession
@@ -37,14 +38,22 @@ def board_resend():
         return None
 
 
+# The question currently on the board. A board answer counts only for this question (see board_answer).
+ASKED = {}
+
+
 def board_put(spec, answerable):
     if not config['BOARD_SYNC']:
         return None
     try:
         os.makedirs(BOARD, exist_ok=True)
         Path(BA).unlink(missing_ok=True)
-        body = {"sid": data.get("session_id", ""), "cwd": data.get("cwd", ""), "created": time.time(),
-                "answerable": answerable, **{k: spec[k] for k in ("mode", "questions", "text") if k in spec}}
+        ASKED.clear()
+        ASKED.update(qid=uuid.uuid4().hex, created=time.time(), mode=spec.get("mode"),
+                     keys={q.get("question") or "" for q in spec.get("questions") or []})
+        body = {"sid": data.get("session_id", ""), "cwd": data.get("cwd", ""), "created": ASKED["created"],
+                "qid": ASKED["qid"], "answerable": answerable,
+                **{k: spec[k] for k in ("mode", "questions", "text") if k in spec}}
         tmp = BQ + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f, ensure_ascii=False)
@@ -63,14 +72,39 @@ def board_clear():
             pass
 
 
+def stale_reason(got, asked, written):
+    """Why a board answer doesn't belong to the question asked now, or "" when it does."""
+    if not isinstance(got, dict) or not asked:
+        return "no question"
+    if got.get("qid") is not None:
+        return "" if got.get("qid") == asked["qid"] else "other question"
+    # Boards that don't send the question id back: the file must be newer than the question and fit its shape.
+    if written < asked["created"]:
+        return "written before the question"
+    if asked["mode"] == "questions":
+        answers = got.get("answers")
+        if not isinstance(answers, dict) or not answers or not set(answers) <= asked["keys"]:
+            return "answers a different question"
+    elif "answer" not in got:
+        return "not a text answer"
+    return ""
+
+
 def board_answer():
     if not config['BOARD_SYNC']:
         return None
     try:
+        written = os.path.getmtime(BA)
         with open(BA, encoding="utf-8") as f:
-            return json.load(f)
+            got = json.load(f)
     except (OSError, ValueError):
         return None
+    why = stale_reason(got, ASKED, written)
+    if why:
+        log(f"{mode} board answer ignored: {why}")
+        Path(BA).unlink(missing_ok=True)
+        return None
+    return got
 
 
 def log(m):
@@ -230,11 +264,11 @@ def front_exe():
 def ui_page(spec):
     """WebView2판 창 HTML 한 장: ask_ui.html에 spec(본문·질문은 HTML로 바꿔서)을 넣는다."""
     import ask_md
-    d = {k: spec.get(k) for k in ("mode", "who", "color", "test", "_test", "labels", "language", "initial", "editing") if spec.get(k) is not None}
+    d = {k: spec.get(k) for k in ("mode", "who", "color", "test", "_test", "labels", "language", "form") if spec.get(k) is not None}
     if spec.get("mode") == "text":
         d["html"] = ask_md.to_html(spec.get("text") or "", spec["labels"]["visual"])
-        d["bottom"] = not spec.get("editing")
-    else:
+        d["bottom"] = True
+    elif spec.get("mode") == "questions":
         d["questions"] = [{"question": q.get("question") or "", "header": q.get("header") or "",
                            "multiSelect": bool(q.get("multiSelect")),
                            "html": ask_md.to_html(q.get("question") or "", spec["labels"]["visual"]),
@@ -334,6 +368,18 @@ def run_ui(spec, session=None):
     return None
 
 
+def popup_spec(cfg, spec, who, color, away=True):
+    """Everything the popup window needs besides the question itself."""
+    labels = ask_config.LABELS[cfg["LANGUAGE"]]
+    focus = re.sub(r"(?i)\.exe$", "", cfg["FOCUS_APP"].strip())
+    return {
+        "title": f"{who} · {labels['question']}", "who": who, "color": color,
+        "labels": labels, "language": cfg["LANGUAGE"], "wait_sec": cfg["WAIT_SEC"],
+        "away_sec": cfg["AWAY_SEC"] if away else 0, "focus_app": focus,
+        "attach_dir": str(ask_config.attach_path(cfg["ATTACH_DIR"])), **spec,
+    }
+
+
 def show(spec, session, away=True):
     if away and config["IDLE_SKIP"] and idle_sec() > config["IDLE_SKIP"]:
         log(f"{mode} skipped after inactivity")
@@ -343,20 +389,11 @@ def show(spec, session, away=True):
         log(f"{mode} skipped in configured foreground app")
         board_put(spec, False)
         return None
-    who = project_name()
-    labels = ask_config.LABELS[config["LANGUAGE"]]
-    focus = re.sub(r"(?i)\.exe$", "", config["FOCUS_APP"].strip())
-    attachment = os.path.expanduser(os.path.expandvars(config["ATTACH_DIR"]))
-    spec = {
-        "title": f"{who} · {labels['question']}", "who": who, "color": asker_color(),
-        "labels": labels, "language": config["LANGUAGE"], "wait_sec": config["WAIT_SEC"],
-        "away_sec": config["AWAY_SEC"] if away else 0, "focus_app": focus,
-        "attach_dir": str(ask_config.HERE / attachment), **spec,
-    }
+    spec = popup_spec(config, spec, project_name(), asker_color(), away)
     board_put(spec, True)
     try:
         got = run_ui(spec, session)
-        if got and got.get("skip") and focus.casefold() == "orca" and not session.cancelled():
+        if got and got.get("skip") and spec["focus_app"].casefold() == "orca" and not session.cancelled():
             open_in_orca()
         return got
     finally:
@@ -373,6 +410,23 @@ PROMPT_START = re.compile(
     r"|(?:should|shall) I\s+(?:use|keep|start|continue|apply|leave|remove|change|proceed)"
     r"|let me know\s+(?:if|whether|which|what|how))\b", re.IGNORECASE
 )
+# A request that ends with a period but still needs the user.
+ASKS_USER = re.compile(
+    r"^(?:please\s+(?:approve|review|decide|advise|answer|check|verify|sign off)"
+    r"|(?:i\s+am\s+|i'm\s+)?(?:waiting|awaiting)\s+(?:for\s+)?your\s+(?:approval|confirmation|decision|answer|input|go-ahead)"
+    r"|(?:i\s+)?need\s+your\s+(?:approval|confirmation|decision|answer|input|go-ahead))\b"
+    r"|(?:승인|확인|결정|선택|검토|답변)\s*(?:을|를)?\s*(?:해\s*)?(?:주시면|바랍니다|부탁해요|기다리겠습니다)",
+    re.IGNORECASE)
+# A later line saying the question no longer needs an answer.
+RESOLVED = re.compile(
+    r"\b(?:i(?:'ve| have)?\s+(?:already\s+|just\s+)?(?:went ahead|go ahead|fixed|resolved|handled|applied|chose|picked|decided|kept|answered|done|pushed|merged|committed|ran|finished|completed|took care)"
+    r"|(?:already|now)\s+(?:fixed|resolved|handled|done|applied)"
+    r"|(?:this|that|it)\s+(?:is|was|has been)\s+(?:already\s+)?(?:fixed|resolved|handled|done)"
+    r"|no\s+(?:action|answer|reply|input)\s+(?:is\s+)?needed)\b"
+    r"|(?:이미|그래서|대신|먼저|일단|그대로|답이\s*없어)[^?？]*(?:했습니다|했어요|됐습니다|되었습니다|두었습니다|뒀습니다)"
+    r"|(?:해결|완료)(?:했습니다|했어요|됐습니다|되었습니다)"
+    r"|(?:답|확인|결정)\S*\s*(?:안\s*하셔도|않으셔도|없이도?)\s*됩니다",
+    re.IGNORECASE)
 GREETING = re.compile(r"^(?:(?:hi|hello|hey)[!.!, ]+)?(?:what can i help you with(?: today)?|how can i help(?: you)?(?: today)?)\?$", re.IGNORECASE)
 FENCE = re.compile(r"^(?:\x60{3,}|~{3,})")
 MARKUP = re.compile(r"^(?:#{1,6}\s+|[*+-]\s+|\d+[.)]\s+)")
@@ -397,37 +451,96 @@ def is_question(text):
         line = re.sub(r"\bhttps?://\S+", "", line).strip()
         if line and not GREETING.fullmatch(line):
             candidates.append(line)
-    return any(QUESTION_END.search(line) or PROMPT_START.match(line) for line in candidates[-3:])
+    tail = candidates[-3:]
+    asks = [i for i, line in enumerate(tail)
+            if QUESTION_END.search(line) or PROMPT_START.match(line) or ASKS_USER.search(line)]
+    # A question followed by "I already did it" is a report, not a question.
+    return bool(asks) and not any(RESOLVED.search(line) for line in tail[asks[-1] + 1:])
 
 
-def edit_settings(error):
-    labels = ask_config.LABELS[config["LANGUAGE"]]
-    initial = json.dumps(config, ensure_ascii=False, indent=2)
+def settings_spec(values, language, claude_settings, notice=None, errors=None):
+    """Spec for the settings window in ask_ui.html (or the Windows Forms fallback)."""
+    import ask_settings
+    labels = ask_config.LABELS[language]
+    text = ask_settings.TEXT[language]
+    webview = Path(UI_WV).is_file() and Path(HERE, "wv2").is_dir()
+    return {
+        "mode": "settings", "title": text["title"], "who": "Ask Popup", "color": "#ffd23f",
+        "labels": labels, "language": language, "wait_sec": 6 * 3600, "away_sec": 0,
+        "form": {
+            "text": text, "values": values, "errors": errors or {}, "notice": notice,
+            "languages": ask_settings.LANGUAGES, "saved": ask_settings.to_form(ask_config.load()[0]),
+            "hooks": ask_settings.hooks(claude_settings, language), "apps": ask_settings.running_apps(),
+            "resolved": str(ask_config.attach_path(values.get("ATTACH_DIR") or ".")),
+            "webview": text["webview_ok" if webview else "webview_no"],
+        },
+    }
+
+
+def test_popup(raw, language):
+    """Open a test popup with the values typed in the settings window. Returns the result line."""
+    import ask_settings
+    text = ask_settings.TEXT[language]
+    cfg = ask_settings.from_form(raw, language)
+    spec = popup_spec(cfg, {"mode": "questions", "test": True, "questions": [{
+        "header": text["test_header"], "question": text["test_q"], "multiSelect": False,
+        "options": [{"label": text["test_a"], "description": text["test_a_desc"]},
+                    {"label": text["test_b"], "description": text["test_b_desc"]}]}]},
+        "Ask Popup", "#ffd23f", away=False)
+    got = run_ui(spec) or {}
+    if got.get("skip"):
+        return text["test_skip"].format(app=spec["focus_app"]) if spec["focus_app"] else text["test_skip_none"]
+    if got.get("answers"):
+        return text["test_sent"].format(answer=next(iter(got["answers"].values())))
+    return text["test_closed"]
+
+
+def settings_action(got, claude_settings):
+    """Apply one action from the settings window. Returns (done, next window state)."""
+    import ask_settings
+    raw = got.get("values") if isinstance(got.get("values"), dict) else {}
+    language = raw.get("LANGUAGE") if raw.get("LANGUAGE") in ask_config.LABELS else config["LANGUAGE"]
+    action = got.get("settings")
+    state = {"values": raw, "language": language}
+    try:
+        if action == "save":
+            ask_config.save_values(ask_settings.from_form(raw, language))
+            ask_settings.set_paused(raw.get("OFF") is True)
+            print(f"Saved {ask_config.LOCAL}")
+            return True, state
+        if action in ("install", "uninstall"):
+            kind, line, detail = ask_settings.change_hooks(claude_settings, action == "install", language)
+            return False, {**state, "notice": {"kind": kind, "text": line, "detail": detail}}
+        if action == "test":
+            return False, {**state, "notice": {"kind": "ok", "text": test_popup(raw, language)}}
+    except ask_config.SettingError as error:
+        text = ask_settings.TEXT[language]
+        return False, {**state, "errors": error.errors,
+                       "notice": {"kind": "error", "text": text["err_fix"]}}
+    except OSError as error:
+        return False, {**state, "notice": {"kind": "error", "text": str(error)}}
+    return True, state
+
+
+def edit_settings(error, claude_settings):
+    import ask_settings
+    language = config["LANGUAGE"]
+    state = {"values": ask_settings.to_form(config), "language": language}
     if error:
-        try:
-            initial = ask_config.LOCAL.read_text(encoding="utf-8-sig")
-        except OSError:
-            pass
+        state["notice"] = {"kind": "error", "text": ask_settings.TEXT[language]["err_load"].format(error=error)}
     while True:
-        help_text = "Edit the settings JSON and save. SKIP_FRONT and SKIP_CWD are lists. Use 0 to disable idle limits."
-        if config["LANGUAGE"] == "ko":
-            help_text = "설정 JSON을 편집하고 저장하세요. SKIP_FRONT와 SKIP_CWD는 목록입니다. 자리 비움 제한을 끄려면 0을 입력하세요."
-        spec = {"mode": "text", "title": labels["settings"], "who": "Ask Popup",
-                "labels": labels, "language": config["LANGUAGE"], "wait_sec": 1500,
-                "editing": True, "initial": initial, "text": help_text + (f"\n\n{error}" if error else "")}
+        spec = settings_spec(state["values"], state["language"], claude_settings,
+                             state.get("notice"), state.get("errors"))
         got = run_ui(spec)
-        if not got or "answer" not in got:
+        if not got or "settings" not in got:
             return 0
-        initial = got["answer"]
-        try:
-            ask_config.save(initial)
-            print(f"{labels['save']} · {ask_config.LOCAL}")
+        done, state = settings_action(got, claude_settings)
+        if done:
             return 0
-        except (OSError, ValueError) as exc:
-            error = str(exc)
 
 
 def handle(session_id):
+    ask_config.record_call(mode)
     popup = PopupSession(session_id)
     if mode == "close":
         if not popup.cancel():
@@ -493,7 +606,8 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "pre"
     config, error = ask_config.load()
     if mode == "settings":
-        return edit_settings(error)
+        claude = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+        return edit_settings(error, claude)
     if mode not in {"pre", "stop", "close"}:
         return 0
     if error:
@@ -514,8 +628,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if stream:  # None under pythonw.exe, which settings.cmd uses to open the window without a console.
+            stream.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     except (OSError, ValueError) as exc:
