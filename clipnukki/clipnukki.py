@@ -1061,10 +1061,12 @@ def work_area():
 
 
 def to_front(hwnd):
+    """창을 앞으로 가져온다. Windows가 거부하면 False(pywin32는 이때 예외를 낸다)."""
     try:
         win32gui.SetForegroundWindow(hwnd)
+        return True
     except win32gui.error:
-        pass
+        return False
 
 
 class SettingsWindow:
@@ -1533,8 +1535,12 @@ class SettingsWindow:
             self.change_folder(default=True)
         elif cid == self.ID_OPEN:
             folder = models_dir()
-            os.makedirs(folder, exist_ok=True)
-            os.startfile(folder)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                os.startfile(folder)
+            except OSError as e:
+                log(traceback.format_exc())
+                self.tray.set_tip(tr("tip"), balloon=tr("error", error=short_error(e)), error=True)
         elif cid == self.ID_AUTO:
             on = bool(win32gui.SendMessage(self.auto, win32con.BM_GETCHECK, 0, 0))
             try:
@@ -1781,14 +1787,14 @@ class Tray:
         elif lparam == win32con.WM_RBUTTONUP:
             menu = win32gui.CreatePopupMenu()
             win32gui.AppendMenu(menu, win32con.MF_STRING, ID_RUN, tr("run"))
-            win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, None)
+            win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
             for key, mid in (("lite", ID_LITE), ("general", ID_GENERAL)):
                 label = tr(key)
                 if not os.path.exists(model_path(key)):
                     label = tr("download_label", model=label, size=model_size(key))
                 flag = win32con.MF_STRING | (win32con.MF_CHECKED if config["model"] == key else 0)
                 win32gui.AppendMenu(menu, flag, mid, label)
-            win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, None)
+            win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
             languages = win32gui.CreatePopupMenu()
             for mid, language in LANGUAGE_IDS.items():
                 label = {"auto": tr("auto"), "en": "English", "ko": "한국어"}[language]
@@ -1800,7 +1806,9 @@ class Tray:
             win32gui.AppendMenu(menu, win32con.MF_STRING, ID_QUIT, tr("quit"))
             try:
                 pos = win32gui.GetCursorPos()
-                win32gui.SetForegroundWindow(self.hwnd)
+                # 앞으로 못 나와도 메뉴는 띄운다. 예외로 메뉴까지 건너뛰면 설정과 종료를 열 수 없다.
+                if not to_front(self.hwnd):
+                    log("tray menu: foreground refused, menu shown anyway")
                 win32gui.TrackPopupMenu(menu, win32con.TPM_LEFTALIGN, pos[0], pos[1], 0, self.hwnd, None)
                 win32gui.PostMessage(self.hwnd, win32con.WM_NULL, 0, 0)
             finally:
@@ -1818,8 +1826,12 @@ class Tray:
         elif cmd in LANGUAGE_IDS:
             self.try_save(self.set_language, LANGUAGE_IDS[cmd])
         elif cmd == ID_FOLDER:
-            os.makedirs(models_dir(), exist_ok=True)
-            os.startfile(os.path.dirname(model_path(config["model"])))
+            try:
+                os.makedirs(models_dir(), exist_ok=True)
+                os.startfile(os.path.dirname(model_path(config["model"])))
+            except OSError as e:
+                log(traceback.format_exc())
+                self.set_tip(tr("tip"), balloon=tr("error", error=short_error(e)), error=True)
         elif cmd == ID_SETTINGS:
             SettingsWindow.show(self)
         elif cmd == ID_QUIT:
