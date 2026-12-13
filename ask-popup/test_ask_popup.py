@@ -330,6 +330,7 @@ class InstallTests(unittest.TestCase):
             path = Path(directory, "settings.json")
             handler = {"type": "command", "command": sys.executable, "args": [str(manage_hooks.SCRIPT), "pre"]}
             for matcher, runs in (("Bash", False), ("[", False), ("AskUserQuestion", True), ("Bash|AskUserQuestion", True),
+                                  ("Bash, AskUserQuestion", True), ("AskUser", False), ("^AskUser", True),
                                   ("*", True), ("", True), (None, True)):
                 group = {"hooks": [handler]} | ({} if matcher is None else {"matcher": matcher})
                 path.write_text(json.dumps({"hooks": {"PreToolUse": [group]}}), encoding="utf-8")

@@ -109,7 +109,9 @@ def runs_for(group, tool):
     if tool is None or matcher in (None, "", "*"):
         return True
     try:
-        return bool(re.fullmatch(matcher, tool))
+        if re.fullmatch(r"[\w\-, |]+", matcher, re.ASCII):  # plain names; anything else is a regular expression
+            return tool in (name.strip() for name in re.split(r"[,|]", matcher))
+        return bool(re.search(matcher, tool))
     except (TypeError, re.error):
         return False
 

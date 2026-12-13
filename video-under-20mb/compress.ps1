@@ -241,6 +241,10 @@ function Invoke-Video($File) {
                 }
                 # Anywhere else Windows deletes the file for good instead of recycling it.
                 $root = [IO.Path]::GetPathRoot($File.FullName)
+                # A linked or mounted folder can lead from a local drive to another one.
+                for ($dir = $File.Directory; $dir -and $dir.Parent; $dir = $dir.Parent) {
+                    if ((Get-Item -LiteralPath $dir.FullName -Force).LinkType) { $root = $null }
+                }
                 if (-not [Environment]::UserInteractive -or $root -notmatch '^[A-Za-z]:\\$' -or
                     ([IO.DriveInfo]$root).DriveType -ne 'Fixed') {
                     throw 'The Recycle Bin is not available for this file. The original was kept.'

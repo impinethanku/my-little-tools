@@ -618,6 +618,8 @@ def move_models(old, new):
             if check_model(key, dst) == "ok":
                 plan.append((key, src, dst, False, None))
                 continue
+            if os.path.isdir(dst):
+                raise MoveError(f"{dst} is a folder")
             # 이름만 같은 다른 파일일 수 있어 지우지 않는다. 복사가 끝나면 옆 이름으로 비켜 두고, 되돌릴 때 제자리에 놓는다
             plan.append((key, src, dst, True, f"{dst}.{time.time_ns()}.old"))
             continue
@@ -636,12 +638,14 @@ def move_models(old, new):
                 shutil.copyfile(src, tmp)
                 if md5_of(tmp) != MODELS[key]["md5"]:  # 옛 파일을 지우기 전에 복사본이 온전한지 본다
                     raise OSError("copied file is damaged")
-                started.append(step)
                 if kept:
+                    started.append(step)
                     forget_model(dst)
                     os.replace(dst, kept)
                     log(f"kept the other file as {kept}")
                 os.replace(tmp, dst)
+                if not kept:
+                    started.append(step)  # 놓기 전에 넣으면, 실패했을 때 남이 만든 파일을 지울 수 있다
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
