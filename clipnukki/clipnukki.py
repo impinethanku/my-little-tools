@@ -285,6 +285,7 @@ _download_lock = threading.Lock()
 _downloading = {}
 _download_error = {}  # key -> (kind, detail), 마지막 내려받기가 실패했을 때만
 _moving = threading.Event()
+_config_lock = threading.Lock()
 
 
 def log(msg):
@@ -326,15 +327,17 @@ def save_config(cfg):
 
 def update_config(**changes):
     """디스크에 먼저 저장하고, 저장된 뒤에만 실행 중인 설정을 바꾼다(실패하면 OSError, 화면과 파일 모두 이전 값)."""
-    new = dict(config)
-    for k, v in changes.items():
-        if v is None:
-            new.pop(k, None)
-        else:
-            new[k] = v
-    save_config(new)
-    config.clear()
-    config.update(new)
+    with _config_lock:  # 폴더를 옮기는 스레드와 설정 창이 동시에 저장해도 서로의 값을 지우지 않게
+        new = dict(config)
+        for k, v in changes.items():
+            if v is None:
+                new.pop(k, None)
+            else:
+                new[k] = v
+        save_config(new)
+        config.update(new)  # 다른 스레드가 읽는 중이라 비우지 않고 바뀐 값만 덮는다
+        for k in config.keys() - new.keys():
+            del config[k]
 
 
 config = load_config()
@@ -613,43 +616,54 @@ def move_models(old, new):
             continue
         if os.path.exists(dst):
             if check_model(key, dst) == "ok":
-                plan.append((key, src, dst, False))
+                plan.append((key, src, dst, False, None))
                 continue
-            forget_model(dst)
-            os.remove(dst)
-        plan.append((key, src, dst, True))
-    need = sum(MODELS[k]["bytes"] for k, _, _, copy in plan if copy)
+            # 이름만 같은 다른 파일일 수 있어 지우지 않는다. 복사가 끝나면 옆 이름으로 비켜 두고, 되돌릴 때 제자리에 놓는다
+            plan.append((key, src, dst, True, f"{dst}.{time.time_ns()}.old"))
+            continue
+        plan.append((key, src, dst, True, None))
+    need = sum(MODELS[k]["bytes"] for k, _, _, copy, _ in plan if copy)
     if need and shutil.disk_usage(new).free < need + DISK_MARGIN:
         raise MoveError(tr("move_disk", need=f"{need / 2 ** 20:.0f} MiB"))
-    copied = []
+    started = []
     try:
-        for key, src, dst, copy in plan:
+        for step in plan:
+            key, src, dst, copy, kept = step
             if not copy:
                 continue
             tmp = dst + ".part"
             try:
                 shutil.copyfile(src, tmp)
-                if os.path.getsize(tmp) != MODELS[key]["bytes"]:
-                    raise OSError("copied file has the wrong size")
+                if md5_of(tmp) != MODELS[key]["md5"]:  # 옛 파일을 지우기 전에 복사본이 온전한지 본다
+                    raise OSError("copied file is damaged")
+                started.append(step)
+                if kept:
+                    forget_model(dst)
+                    os.replace(dst, kept)
+                    log(f"kept the other file as {kept}")
                 os.replace(tmp, dst)
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
-            copied.append(dst)
             record_model(dst, True)
     except OSError as e:
         log(f"move failed, rolling back: {e!r}")
-        undo_move([(k, s, d, True) for k, s, d, c in plan if d in copied])
+        undo_move(started)
         raise MoveError(tr("move_disk", need=model_size(key)) if disk_error(e) else short_error(e)) from e
     return plan
 
 
 def undo_move(plan):
-    for key, src, dst, copy in plan:
-        if copy and os.path.exists(dst):
+    for key, src, dst, copy, kept in plan:
+        if not copy or (kept and not os.path.exists(kept)):  # kept가 없으면 dst는 아직 원래 있던 파일이다
+            continue
+        if kept or os.path.exists(dst):
             forget_model(dst)
             try:
-                os.remove(dst)
+                if kept:
+                    os.replace(kept, dst)
+                else:
+                    os.remove(dst)
             except OSError as e:
                 log(f"could not undo copy {dst}: {e!r}")
 
@@ -663,7 +677,7 @@ def same_place(a, b):
 
 
 def finish_move(plan):
-    for key, src, dst, copy in plan:
+    for key, src, dst, copy, kept in plan:
         if not os.path.isfile(dst) or same_place(src, dst):
             log(f"kept {src}: new copy missing or same file")  # 새 위치에 따로 있는 정상 파일이 있을 때만 옛 파일을 지운다
             continue
@@ -1698,6 +1712,7 @@ class Tray:
         wc.lpszClassName = "ClipNukkiTray"
         wc.lpfnWndProc = {
             WM_TRAY: self.on_tray,
+            win32gui.RegisterWindowMessage("TaskbarCreated"): self.on_taskbar,
             win32con.WM_COMMAND: self.on_command,
             win32con.WM_DESTROY: self.on_destroy,
         }
@@ -1778,6 +1793,10 @@ class Tray:
         except OSError as e:
             log(traceback.format_exc())
             self.set_tip(tr("tip"), balloon=tr("save_fail", error=short_error(e)), error=True)
+
+    def on_taskbar(self, hwnd, msg, wparam, lparam):
+        self.set_tip(tr("tip"), add=True)  # 탐색기가 다시 시작되면 아이콘이 사라져 다시 올린다
+        return 0
 
     def on_tray(self, hwnd, msg, wparam, lparam):
         if lparam == win32con.WM_LBUTTONDBLCLK:

@@ -103,6 +103,17 @@ def hook_path(handler):
     return None
 
 
+def runs_for(group, tool):
+    """Whether Claude Code runs this hook group for the tool (no matcher, "" and "*" mean every tool)."""
+    matcher = group.get("matcher")
+    if tool is None or matcher in (None, "", "*"):
+        return True
+    try:
+        return bool(re.fullmatch(matcher, tool))
+    except (TypeError, re.error):
+        return False
+
+
 def status(path):
     """Which of this copy's hooks are registered, and any other Ask Popup copies."""
     path = Path(path).expanduser().resolve()
@@ -115,7 +126,7 @@ def status(path):
         result["error"] = str(error)
         return result
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
-    for event, (mode, _, _) in EVENTS.items():
+    for event, (mode, tool, _) in EVENTS.items():
         groups = hooks.get(event) if isinstance(hooks, dict) else None
         for group in groups if isinstance(groups, list) else []:
             handlers = group.get("hooks") if isinstance(group, dict) else None
@@ -123,7 +134,7 @@ def status(path):
                 if not isinstance(handler, dict):
                     continue
                 if is_ours(handler, mode):
-                    result["ours"][event] = True
+                    result["ours"][event] = result["ours"][event] or runs_for(group, tool)
                 else:
                     other = hook_path(handler)
                     if other and other not in result["others"]:

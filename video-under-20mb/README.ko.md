@@ -43,7 +43,7 @@ winget install --id Gyan.FFmpeg -e
 | `Manual.InputDir`, `Recent.InputDir` | 영상을 가져올 폴더 |
 | `Manual.OutputDir`, `Recent.OutputDir` | 결과를 저장할 폴더 |
 | `Recent.WithinHours` | 몇 시간 안에 수정된 영상까지 가져올지(기본 1) |
-| `Manual.OriginalAction`, `Recent.OriginalAction` | 다 줄인 원본을 어떻게 할지. `Keep`(그대로 둠, 기본)이나 `Recycle`(휴지통으로) |
+| `Manual.OriginalAction`, `Recent.OriginalAction` | 다 줄인 원본을 어떻게 할지. `Keep`(그대로 둠, 기본)이나 `Recycle`(휴지통으로, 네트워크나 이동식 드라이브의 원본은 그대로 둠) |
 
 `-SettingsPath`로 다른 설정 파일을 지정할 수도 있습니다. `-HomeDir`는 상대 경로와 기본 `compress.settings.json`을 찾을 기준 폴더를 바꿉니다. 생략하면 `compress.ps1`이 있는 폴더입니다. 엔진은 한 곳에 두고, 다른 폴더의 자기 배치 파일에서 `-HomeDir`를 넘겨 폴더마다 설정을 따로 쓸 수 있습니다(예제 설정 파일은 계속 `compress.ps1` 옆에서 읽습니다). 설정 파일은 개인 환경 값이 들어갈 수 있어 `.gitignore`에 들어 있습니다.
 

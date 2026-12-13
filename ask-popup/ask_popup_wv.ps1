@@ -231,19 +231,20 @@ function Place([int]$h) {
 
 function Save-Images($imgs) {
   $paths = @()
+  $script:lostImages = 0
   if (-not $imgs) { return $paths }
-  [void](New-Item -ItemType Directory -Force -Path $ATTDIR)
+  try { [void](New-Item -ItemType Directory -Force -Path $ATTDIR -ErrorAction Stop) } catch { Log "image folder error: $_" }
   foreach ($d in $imgs) {
     try {
       $m = [regex]::Match([string]$d, '^data:image/(png|jpeg|jpg|gif|bmp|webp);base64,(.+)$')
-      if (-not $m.Success) { continue }
+      if (-not $m.Success) { $script:lostImages++; continue }
       $ext = $m.Groups[1].Value; if ($ext -eq "jpeg") { $ext = "jpg" }
-      $base = Join-Path $ATTDIR ("{0:yyyyMMdd_HHmmss_fff}" -f (Get-Date))
+      $base = Join-Path $ATTDIR ("{0:yyyyMMdd_HHmmss_fff}_{1}" -f (Get-Date), [guid]::NewGuid().ToString("N").Substring(0, 6))
       $p = "$base.$ext"; $k = 1
       while (Test-Path $p) { $p = "${base}_$k.$ext"; $k++ }
       [IO.File]::WriteAllBytes($p, [Convert]::FromBase64String($m.Groups[2].Value))
       $paths += $p
-    } catch { Log "image save error: $_" }
+    } catch { $script:lostImages++; Log "image save error: $_" }
   }
   $paths
 }
@@ -409,6 +410,12 @@ $wv.add_CoreWebView2InitializationCompleted({
           }
           "send" {
             $paths = @(Save-Images $msg.images)
+            if ($script:lostImages -gt 0) {
+              # Keep the window and the typed answer. Sending again saves every image again, so drop the ones saved now.
+              $paths | ForEach-Object { Remove-Item -LiteralPath $_ -ErrorAction SilentlyContinue }
+              $wv.CoreWebView2.PostWebMessageAsString('{"type":"imgfail"}')
+              return
+            }
             $att = ""
             if ($paths.Count -gt 0) { $att = ([string]$L.attachment + " ") + ($paths -join ", ") }
             if ($msg.answers) {
@@ -442,8 +449,8 @@ $wv.add_CoreWebView2InitializationCompleted({
       param($sx, $a)
       try {
         Log ("nav done ok={0} status={1}" -f $a.IsSuccess, $a.WebErrorStatus)
-        if ($a.IsSuccess) { $script:pageOk = $true }
-        elseif (-not $script:result) { $script:failed = $true; $script:why = "nav-failed"; $form.Close() }
+        # A loaded page is not a visible one: pageOk waits for the page's first "size" message, which places the window.
+        if (-not $a.IsSuccess -and -not $script:result) { $script:failed = $true; $script:why = "nav-failed"; $form.Close() }
       } catch { Log "nav handler error: $_" }
     })
     $c.NavigateToString([string]$spec.page)
