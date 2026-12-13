@@ -279,7 +279,7 @@ function Add-Thumb([string]$path) {
 }
 function New-AttPath([string]$ext) {
   [void](New-Item -ItemType Directory -Force -Path $ATTDIR)
-  $base = Join-Path $ATTDIR ("{0:yyyyMMdd_HHmmss_fff}" -f (Get-Date))
+  $base = Join-Path $ATTDIR ("{0:yyyyMMdd_HHmmss_fff}_{1}" -f (Get-Date), [guid]::NewGuid().ToString("N").Substring(0, 6))
   $p = "$base$ext"; $k = 1
   while (Test-Path $p) { $p = "${base}_$k$ext"; $k++ }
   $p
@@ -460,6 +460,11 @@ if ($SET) {
   # 여기서 검사할 수 있는 값은 저장 전에 그 칸으로 옮겨 바로 고치게 한다. Python 쪽에서 한 번 더 검사한다.
   function Test-Values {
     $o = Get-Values; $first = $null
+    # Clear the marks of the previous save, so a value fixed since then no longer blocks this one.
+    foreach ($k in @($script:fields.Keys)) {
+      if ($script:fields[$k].BackColor -eq $BADBG) { $script:fields[$k].BackColor = $BOXBG }
+      if ($script:errs[$k]) { $script:errs[$k].Text = ""; $script:errs[$k].Visible = $false }
+    }
     foreach ($k in $NUMS) {
       if ($SW[$k] -and -not $o[$k + "_on"]) { continue }
       $num = ([string]$o[$k]).Trim(); $secs = -1

@@ -284,7 +284,10 @@ class BoardTests(unittest.TestCase):
 
             def board_app():
                 question = Path(paths["BQ"])
+                deadline = time.monotonic() + 10
                 while not question.exists():
+                    if time.monotonic() > deadline:
+                        return  # The hook never asked; the assertions below report it.
                     time.sleep(0.05)
                 Path(paths["BA"]).write_text(json.dumps({"answers": {"First question?": "late A"}}), encoding="utf-8")
                 time.sleep(0.6)  # The hook polls every 0.2 s, so it has seen and dropped the late answer by now.
@@ -296,10 +299,10 @@ class BoardTests(unittest.TestCase):
                     patch.object(ask_config, "LAST_CALL", Path(directory, "lastcall")), \
                     patch.object(ask_popup, "idle_sec", return_value=0), patch.object(ask_popup, "front_exe", return_value=""), \
                     patch.object(ask_popup.subprocess, "Popen", FakeWindow), redirect_stdout(output):
-                worker = threading.Thread(target=board_app)
+                worker = threading.Thread(target=board_app, daemon=True)
                 worker.start()
                 self.assertEqual(ask_popup.handle(session_id), 0)
-                worker.join()
+                worker.join(15)
             reply = json.loads(output.getvalue())["hookSpecificOutput"]
             self.assertEqual(reply["updatedInput"]["answers"], {"Second question?": "B"})
             self.assertIn("board answer ignored: answers a different question", Path(paths["LOG"]).read_text(encoding="utf-8"))
@@ -321,6 +324,18 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(manage_hooks.update(path, install=True), "No changes needed.")
             manage_hooks.update(path, install=False)
             self.assertEqual(json.loads(path.read_bytes()), json.loads(original))
+
+    def test_status_counts_a_question_hook_only_where_it_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "settings.json")
+            handler = {"type": "command", "command": sys.executable, "args": [str(manage_hooks.SCRIPT), "pre"]}
+            for matcher, runs in (("Bash", False), ("[", False), ("AskUserQuestion", True), ("Bash|AskUserQuestion", True), ("^(?<tool>AskUser.*)$", True),
+                                  ("Bash, AskUserQuestion", True), ("AskUser", False), ("^AskUser", True),
+                                  ("*", True), ("", True), (None, True)):
+                group = {"hooks": [handler]} | ({} if matcher is None else {"matcher": matcher})
+                path.write_text(json.dumps({"hooks": {"PreToolUse": [group]}}), encoding="utf-8")
+                state = manage_hooks.status(path)
+                self.assertEqual((state["ours"]["PreToolUse"], state["others"]), (runs, []), matcher)
 
     def test_removes_only_same_copy_of_legacy_hook(self):
         same = {"type": "command", "command": f'python "{manage_hooks.SCRIPT}" stop'}

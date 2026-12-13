@@ -197,6 +197,12 @@ document.getElementById("skip").textContent = SET ? L.cancel : L.skip;
 document.getElementById("sendLabel").textContent = SET ? L.save : L.send;
 var host = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
 function post(o){ try { if (host) host.postMessage(JSON.stringify(o)); } catch(e){} }
+if (host) host.addEventListener("message", function(ev){
+  try { var m = JSON.parse(ev.data); } catch(e) { return; }
+  if (!m || m.type !== "imgfail") return;
+  var n = document.getElementById("note"); n.textContent = L.image_fail; n.className = "note test";
+  sizeSoon();
+});
 // 링크·파일 경로를 누르면 창 밖(기본 브라우저·탐색기)에서 연다(2026-11-29)
 document.addEventListener("click", function(ev){
   var a = ev.target.closest ? ev.target.closest("a[data-open]") : null;

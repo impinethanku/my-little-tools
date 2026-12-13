@@ -43,7 +43,7 @@ Without a settings file the defaults apply. To change values, run `compress.bat 
 | `Manual.InputDir`, `Recent.InputDir` | Where to read videos from |
 | `Manual.OutputDir`, `Recent.OutputDir` | Where to write results |
 | `Recent.WithinHours` | How many hours back to look (default 1) |
-| `Manual.OriginalAction`, `Recent.OriginalAction` | What to do with an original once it is compressed: `Keep` (leave it, the default) or `Recycle` (send it to the Recycle Bin) |
+| `Manual.OriginalAction`, `Recent.OriginalAction` | What to do with an original once it is compressed: `Keep` (leave it, the default) or `Recycle` (send it to the Recycle Bin; originals outside a local drive are kept) |
 
 `-SettingsPath` points at a different settings file. `-HomeDir` changes the folder that relative paths and the default `compress.settings.json` are resolved from; it defaults to the folder `compress.ps1` is in. This lets you keep the engine in one place and run it from your own batch files in another folder, each with its own settings, by passing `-HomeDir` (the example settings file is still read from next to `compress.ps1`). The settings file can hold personal paths, so it is listed in `.gitignore`.
 

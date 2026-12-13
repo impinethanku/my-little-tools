@@ -239,6 +239,16 @@ function Invoke-Video($File) {
                 if ($latest.IsReadOnly -or ($latest.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                     throw 'The original is read-only or a link. It was kept.'
                 }
+                # Anywhere else Windows deletes the file for good instead of recycling it.
+                $root = [IO.Path]::GetPathRoot($File.FullName)
+                # A linked or mounted folder can lead from a local drive to another one.
+                for ($dir = $File.Directory; $dir -and $dir.Parent; $dir = $dir.Parent) {
+                    if ((Get-Item -LiteralPath $dir.FullName -Force).LinkType) { $root = $null }
+                }
+                if (-not [Environment]::UserInteractive -or $root -notmatch '^[A-Za-z]:\\$' -or
+                    ([IO.DriveInfo]$root).DriveType -ne 'Fixed') {
+                    throw 'The Recycle Bin is not available for this file. The original was kept.'
+                }
                 # Let the Recycle Bin rename the source while continuing to deny writes.
                 $recycleGuard = [IO.File]::Open($File.FullName, 'Open', 'Read', 'Read, Delete')
                 try {
