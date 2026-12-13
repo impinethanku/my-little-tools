@@ -643,7 +643,6 @@ def move_models(old, new):
                         raise OSError(f"{dst} is a folder")
                     forget_model(dst)
                     os.rename(dst, kept)
-                    log(f"kept the other file as {kept}")
                 try:
                     os.replace(tmp, dst)
                 except OSError:
@@ -654,6 +653,8 @@ def move_models(old, new):
                             log(f"the other file stays as {kept}: {e!r}")
                     raise
                 started.append(step)  # 놓기 전에 넣으면, 되돌릴 때 남이 만든 파일을 지울 수 있다
+                if kept:
+                    log(f"kept the other file as {kept}")
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
