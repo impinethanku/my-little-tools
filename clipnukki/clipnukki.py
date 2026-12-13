@@ -639,13 +639,21 @@ def move_models(old, new):
                 if md5_of(tmp) != MODELS[key]["md5"]:  # 옛 파일을 지우기 전에 복사본이 온전한지 본다
                     raise OSError("copied file is damaged")
                 if kept:
-                    started.append(step)
+                    if os.path.isdir(dst):
+                        raise OSError(f"{dst} is a folder")
                     forget_model(dst)
-                    os.replace(dst, kept)
+                    os.rename(dst, kept)
                     log(f"kept the other file as {kept}")
-                os.replace(tmp, dst)
-                if not kept:
-                    started.append(step)  # 놓기 전에 넣으면, 실패했을 때 남이 만든 파일을 지울 수 있다
+                try:
+                    os.replace(tmp, dst)
+                except OSError:
+                    if kept:
+                        try:
+                            os.rename(kept, dst)  # 그 사이 다른 파일이 생겼으면 덮어쓰지 않고 실패한다
+                        except OSError as e:
+                            log(f"the other file stays as {kept}: {e!r}")
+                    raise
+                started.append(step)  # 놓기 전에 넣으면, 되돌릴 때 남이 만든 파일을 지울 수 있다
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
@@ -659,7 +667,7 @@ def move_models(old, new):
 
 def undo_move(plan):
     for key, src, dst, copy, kept in plan:
-        if not copy or (kept and not os.path.exists(kept)):  # kept가 없으면 dst는 아직 원래 있던 파일이다
+        if not copy or (kept and not os.path.exists(kept)):  # 되돌려 놓을 파일이 없으면 그대로 둔다
             continue
         if kept or os.path.exists(dst):
             forget_model(dst)

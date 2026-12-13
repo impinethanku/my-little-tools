@@ -329,7 +329,7 @@ class InstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "settings.json")
             handler = {"type": "command", "command": sys.executable, "args": [str(manage_hooks.SCRIPT), "pre"]}
-            for matcher, runs in (("Bash", False), ("[", False), ("AskUserQuestion", True), ("Bash|AskUserQuestion", True),
+            for matcher, runs in (("Bash", False), ("[", False), ("AskUserQuestion", True), ("Bash|AskUserQuestion", True), ("^(?<tool>AskUser.*)$", True),
                                   ("Bash, AskUserQuestion", True), ("AskUser", False), ("^AskUser", True),
                                   ("*", True), ("", True), (None, True)):
                 group = {"hooks": [handler]} | ({} if matcher is None else {"matcher": matcher})
